@@ -109,7 +109,8 @@ const login=()=>panel([
  input(T('اسم المستخدم','Username'),'username','text',{autocomplete:'username',required:true,maxlength:120}),
  input(T('كلمة المرور','Password'),'password','password',{autocomplete:'current-password',required:true,maxlength:180}),
  input(T('رمز التحقق من تطبيق المصادقة','Code from your authenticator'),'code','text',{autocomplete:'one-time-code',inputmode:'numeric',pattern:'[0-9]{6}',maxlength:6,required:true}),
- submit(T('دخول آمن','Sign in')))
+ submit(T('دخول آمن','Sign in'))),
+ p(node('a',{href:'/track'},T('متابعة بلاغ للجمهور','Public report tracking')),'muted')
 ],'auth');
 function onboard(){
  if(!enrollment)return panel([
@@ -144,7 +145,7 @@ async function dashboard(){
  if(has('viewReports'))counts=(await api('/statistics')).counts;
  return node('div',{className:'stack'},title(T('نظرة عامة','Dashboard'),T('أدر البلاغات ضمن صلاحياتك فقط.','Manage reports within your authorized scope.')),
  panel([h2(T('مرحبًا، ','Welcome, ')+(u.name||u.username||'')),p(roleLabel(u.role)),p(T('البلاغات والصور والمواقع ليست عامة.','Reports, photos, and locations are not public.'),'muted'),
- row(...sections.filter(([id,,ok])=>ok()&&['reports','map','notifications'].includes(id)).map(([id,label])=>button(local(label),()=>void choose(id))))]),counts?countPanels(counts):null);
+ row(...sections.filter(([id,,ok])=>ok()&&['reports','map','notifications'].includes(id)).map(([id,label])=>button(local(label),()=>void choose(id))),node('a',{href:'/track'},T('متابعة بلاغ للجمهور','Public report tracking')))]),counts?countPanels(counts):null);
 }
 async function stats(){
  const {counts}=await api('/statistics');
@@ -267,10 +268,28 @@ const csv=v=>[...new Set(String(v??'').split(/[,،\n]+/).map(x=>x.trim()).filter
 const scopes=x=>node('div',{className:'two'},
  input(T('المناطق، افصل بينها بفاصلة','Areas, separated by commas'),'areas','text',{value:asList(x?.areas).join(', '),maxlength:500}),
  input(T('الفئات، افصل بينها بفاصلة','Categories, separated by commas'),'categories','text',{value:asList(x?.categories).join(', '),maxlength:500}));
-const orgSummary=x=>[node('strong',{},x.name||x.id),p(roleLabel(x.type||x.role),'muted'),badge(x.status),p(asList(x.areas).join(' · '),'muted')];
+const orgSummary=x=>[node('strong',{},x.name||x.id),p(roleLabel(x.type||x.role),'muted'),row(badge(x.status),x.synthetic===true||x.demo===true?node('span',{className:'badge'},T('جهة وهمية','Fictional organization')):null),p(asList(x.areas).join(' · '),'muted')];
+function syntheticOrganizationForm(){
+ return panel([h2(T('أضف جهة وهمية للاختبار','Add a fictional test organization')),
+ p(T('لا تدخل اسم جهة حقيقية أو بيانات موظفين. هذا لا يتحقق من أي موافقة رسمية ولا يفعّل جهات حقيقية.','Do not enter real organization names or staff data. This does not validate official approvals or activate real organizations.'),'muted'),
+ actionForm(async f=>{
+  if(f.get('confirmedSynthetic')!=='yes')throw new Error(T('أكّد أن الجهة وهمية.','Confirm that the organization is fictional.'));
+  const name=String(f.get('name')??'').trim();if(!name)throw new Error(T('اكتب اسمًا وهميًا.','Enter a fictional name.'));
+  await api('/authorities',{body:{name,type:f.get('type'),areas:csv(f.get('areas')),categories:csv(f.get('categories')),confirmedSynthetic:true}});
+  await render();toast(T('تمت إضافة الجهة التجريبية.','The test organization was added.'));
+ },
+ input(T('اسم الجهة الوهمي','Fictional organization name'),'name','text',{required:true,maxlength:120,autocomplete:'off'}),
+ select(T('نوع الجهة الوهمية','Fictional organization type'),'type',[['authority',T('جهة حكومية وهمية','Fictional government authority')],['volunteer',T('جهة تطوعية وهمية','Fictional volunteer organization')]],'authority'),
+ scopes(),check(T('أؤكد أن الجهة وهمية ومخصصة للاختبار فقط','I confirm this is a fictional test organization'),'confirmedSynthetic','yes',false),
+ submit(T('أنشئ الجهة التجريبية','Create test organization')))]);
+}
 async function authorities(){
  const d=await api('/authorities');
- return node('div',{className:'stack'},title(T('الجهات المعتمدة','Approved authorities'),T('لا يفعّل بلّغ أي جهة حكومية أو تطوعية حقيقية دون اعتماد رسمي.','No real government or volunteer organization is activated without official approval.')),panel(list(asList(d.organizations),orgSummary)));
+ // Deployment accepts synthetic organizations only; we show them as test data even if an adapter omits the flag.
+ const synthetic=asList(d.organizations).map(x=>({...x,synthetic:true}));
+ return node('div',{className:'stack'},title(T('الجهات المعتمدة','Approved authorities'),T('القائمة الحالية تجريبية. لا يفعّل بلّغ جهات حقيقية دون اعتماد رسمي.','The current list is for testing. BALGH does not activate real organizations without official approval.')),
+  person()?.role==='owner'&&asList(person()?.permissions).includes('managePermissions')?syntheticOrganizationForm():null,
+  panel(list(synthetic,orgSummary)));
 }
 function inviteOutput(value){
  const wrap=node('div',{className:'callout'});
