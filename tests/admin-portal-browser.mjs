@@ -56,6 +56,12 @@ try{
  }catch(e){await handle.query('ROLLBACK');throw e;}finally{handle.release();}
  await page.locator('[name=username]').fill(email);
  await page.locator('[name=password]').fill(pwd);
+ const password=page.locator('[name=password]');
+ await page.getByRole('button',{name:'Show password',exact:true}).click();
+ assert.equal(await password.getAttribute('type'),'text');
+ await page.getByRole('button',{name:'Hide password',exact:true}).click();
+ assert.equal(await password.getAttribute('type'),'password');
+ assert.equal(await password.inputValue(),pwd);
  await page.locator('[name=code]').fill(verificationCode(secret));
  await page.getByRole('button',{name:'Sign in',exact:true}).click();
  await page.getByRole('heading',{name:'Dashboard',exact:true}).waitFor();
