@@ -49,3 +49,5 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Admin and reporter screens at mobile and desktop widths
         run: node tests/admin-portal-browser.mjs
+      - name: Build the isolated staging container without external publication
+        run: docker build -f Dockerfile.admin -t balgh-admin-staging-smoke .
