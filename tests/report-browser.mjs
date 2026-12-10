@@ -17,7 +17,16 @@ try {
  const errors=[];
  page.on('pageerror',error=>errors.push(error.message));
  await page.goto(home);
+ const photos=page.locator('.tile-photo img');
+ for(const element of await photos.all())await element.scrollIntoViewIfNeeded();
+ await page.waitForFunction(()=>[...document.querySelectorAll('.tile-photo img')].every(img=>img.complete&&img.naturalWidth>0));
+ assert.equal(await photos.count(),6);
+ assert.equal(await page.locator('.tile-photo .photo-sheet').count(),5);
+ assert.equal(await page.locator('.tile-photo.photo-real img[src="/mangroves.webp"]').count(),1);
+ assert.equal(await page.getByText('مثال توضيحي مولّد',{exact:true}).count(),5);
  await page.locator('#lang').click();
+ assert.equal(await page.getByText('AI-generated illustration',{exact:true}).count(),5);
+
  assert.equal(await page.locator('html').getAttribute('dir'),'ltr');
  const nav=p=>page.locator('#nav [data-go="'+p+'"]').click();
  await nav('report');

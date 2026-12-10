@@ -19,3 +19,15 @@
 .local-map .local-map-towns{margin-block:.5rem}
 .local-map .map-status{display:block;margin-block:.35rem;color:var(--deep)}
 .local-map button:focus-visible,.local-map summary:focus-visible{outline:3px solid #9b4b1f;outline-offset:3px}
+
+/* Al Dhafra photo cards: one responsive contact sheet, plus the credited location photograph. */
+.tile-photo{position:relative;aspect-ratio:5/3;overflow:hidden;background:#e6ddc6;direction:ltr}
+.tile-photo img{display:block}
+.tile-photo .photo-sheet{position:absolute;width:300%;max-width:none;height:auto;left:0;top:-33.33%}
+.tile-photo.photo-farm .photo-sheet{left:-200%;top:-53%}
+.tile-photo.photo-wildlife .photo-sheet{top:-185%}
+.tile-photo.photo-camp .photo-sheet{left:-100%;top:-210%}
+.tile-photo.photo-supply .photo-sheet{left:-200%;top:-209%}
+.tile-photo.photo-real img{width:100%;height:100%;object-fit:cover}
+.tile-photo span{position:absolute;bottom:.4rem;left:.4rem;padding:.16rem .42rem;background:#152a22ed;color:white;font-weight:650;font-size:.68rem;border-radius:.35rem;line-height:1.35}
+[dir=rtl] .tile-photo span{left:auto;right:.4rem;direction:rtl}

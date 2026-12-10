@@ -1,7 +1,7 @@
-name: BALGH report experience
+name: BALGH photo cards verification
 on:
   push:
-    branches: [report-experience-beta]
+    branches: [photo-cards-beta]
   workflow_dispatch:
 permissions:
   contents: read
