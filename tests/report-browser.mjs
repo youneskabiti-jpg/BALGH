@@ -17,6 +17,8 @@ try {
  const errors=[];
  page.on('pageerror',error=>errors.push(error.message));
  await page.goto(home);
+ assert.equal(await page.getByRole('heading',{name:'اختر المشكلة التي رأيتها'}).count(),0);
+ assert.equal(await page.getByRole('region',{name:'فئات البلاغات'}).count(),1);
  assert.equal(await page.locator('.hero a[href="/photo-credits.html"]').count(),0);
  assert.equal(await page.locator('#footer a.footer-photo-credit').getAttribute('href'),'/photo-credits.html');
  assert.match(await page.locator('.hero').evaluate(el=>getComputedStyle(el).backgroundImage),/liwa\.webp/);
