@@ -63,8 +63,7 @@ try {
   }}});
  });
  await page.locator('[data-waste-gps]').click();
- await page.locator('.waste-result h2').waitFor();
- assert.match(await page.locator('.waste-result').innerText(),/الأقرب في دليلنا/);
+ await page.locator('.waste-result').getByText(/الأقرب في دليلنا/).waitFor();
  assert.deepEqual(await page.evaluate(()=>window.gpsAttempts),[false,true]);
  await page.locator('#wasteType').selectOption('mixed');
  await page.locator('#wasteAreaInput').fill('Dubai');
