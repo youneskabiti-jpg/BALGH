@@ -1,7 +1,7 @@
-name: BALGH private reporting verification
+name: BALGH GPS and directory verification
 on:
   push:
-    branches: [privacy-reporting-beta]
+    branches: [gps-directory-beta]
   workflow_dispatch:
 permissions:
   contents: read

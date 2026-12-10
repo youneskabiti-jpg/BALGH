@@ -35,8 +35,9 @@ try {
 
  assert.equal(await page.locator('.waste-home [data-open-waste] svg[aria-hidden=true]').count(),1);
  await page.locator('.waste-home [data-open-waste]').click();
- await page.locator('.waste-result').getByRole('heading').waitFor();
- const direct=await page.locator('.waste-result a[href*="google.com/maps"]').getAttribute('href');
+ await page.locator('.waste-result').filter({hasText:'مدينة زايد'}).getByRole('heading').waitFor();
+ assert.equal(await page.locator('#wasteAreaInput').evaluate(el=>el.required),false);
+ const direct=await page.locator('.waste-result').filter({hasText:'مدينة زايد'}).locator('a[href*="google.com/maps"]').getAttribute('href');
  assert.ok(direct.includes('destination=')&&!direct.includes('origin='));
  await page.locator('[data-waste-gps]').click();
  await page.waitForFunction(()=>document.activeElement?.id==='wasteAreaInput');
@@ -51,6 +52,18 @@ try {
  await page.locator('[data-waste-gps]').click();
  await page.locator('.waste-result h2').waitFor();
  assert.match(await page.locator('.waste-result').innerText(),/الأقرب في دليلنا/);
+ await page.locator('#wasteType').selectOption('mixed');
+ await page.locator('#wasteAreaInput').fill('Dubai');
+ await page.locator('#wasteAreaForm button[type=submit]').click();
+ assert.equal(await page.locator('.waste-result').count(),0);
+ await page.locator('a[href="tel:800900"]').waitFor();
+ await page.evaluate(()=>Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition:ok=>ok({coords:{latitude:25.20,longitude:55.27}})}}));
+ await page.locator('[data-waste-gps]').click();
+ await page.locator('#wasteGPSStatus').getByText(/تم تحديد موقعك/).waitFor();
+ await page.getByText(/GPS اشتغل، لكن/).waitFor();
+ assert.equal(await page.locator('.waste-result').count(),0);
+ await page.locator('#wasteType').selectOption('plastic');
+ await page.locator('.waste-result').filter({hasText:'الكرامة'}).waitFor();
  await page.evaluate(()=>Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition:(_ok,fail)=>fail({code:1})}}));
  await page.locator('[data-app-back]').click();
  await page.locator('[data-issue-tile=roads] [data-open-waste]').click();
@@ -58,13 +71,15 @@ try {
  await page.locator('.waste-home [data-waste-report]').click();
  const point=page.locator('#sharePointForm');await point.waitFor();
  assert.equal(await point.locator('.share-point-map svg').count(),1);
+ assert.equal(await point.locator('.share-point-map a').count(),0);
  assert.ok(await point.locator('button[type=submit]').isDisabled());
  assert.equal(await point.locator('[name=pointAddress]').evaluate(el=>el.required),false);
  assert.equal(await point.locator('[name=pointNote]').evaluate(el=>el.required),false);
- await page.evaluate(()=>Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition:ok=>ok({coords:{latitude:23.66,longitude:53.71}})}}));
+ await page.evaluate(()=>Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition:ok=>ok({coords:{latitude:25.20,longitude:55.27}})}}));
  await point.locator('[name=pointConsent]').check();
  await point.locator('[data-point-gps]').click();
- await point.locator('.gps-preview-dot').waitFor();
+ await point.locator('.share-point-map[data-coverage=uae] .gps-preview-dot').waitFor();
+ assert.equal(await point.locator('.share-point-map a').count(),0);
  const savingPoint=page.waitForResponse(r=>r.request().method()==='POST'&&r.url()===home+'/api/records');
  await point.locator('button[type=submit]').click();
  const savedPoint=await savingPoint;

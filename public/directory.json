@@ -242,6 +242,58 @@
         "coast",
         "roads"
       ]
+    },
+    {
+      "id": "dubai-karama",
+      "kind": "recycling",
+      "name": {
+        "en": "Al Karama Park · Smart Sustainability Oasis",
+        "ar": "واحة الاستدامة الذكية · حديقة الكرامة"
+      },
+      "note": {
+        "en": "Dubai Municipality lists sorted plastics, certain electronics and batteries. Not a mixed-waste or furniture drop-off. Check the official guide for acceptable items and current access before travelling.",
+        "ar": "تذكر بلدية دبي استقبال البلاستيك المفروز وبعض الأجهزة والبطاريات. ليست للنفايات المختلطة أو الأثاث. تأكد من المواد المقبولة والوصول قبل الذهاب."
+      },
+      "area": {
+        "en": "Dubai – Al Karama",
+        "ar": "دبي، الكرامة"
+      },
+      "phone": "800900",
+      "url": "https://www.dm.gov.ae/historic_item/smart-sustainability-oasis-al-karama-park/",
+      "directions": "https://www.google.com/maps/dir/?api=1&destination=25.2430769%2C55.3053277",
+      "lat": 25.2430769,
+      "lon": 55.3053277,
+      "acceptsWaste": [
+        "plastic",
+        "electronics"
+      ],
+      "wasteFinderOnly": true
+    },
+    {
+      "id": "dubai-rashidiya",
+      "kind": "recycling",
+      "name": {
+        "en": "Al Rashidiya Park · Smart Sustainability Oasis",
+        "ar": "واحة الاستدامة الذكية · حديقة الراشدية"
+      },
+      "note": {
+        "en": "Dubai Municipality lists sorted plastics, certain electronics and batteries. Not a mixed-waste or furniture drop-off. Check the official guide for acceptable items and current access before travelling.",
+        "ar": "تذكر بلدية دبي استقبال البلاستيك المفروز وبعض الأجهزة والبطاريات. ليست للنفايات المختلطة أو الأثاث. تأكد من المواد المقبولة والوصول قبل الذهاب."
+      },
+      "area": {
+        "en": "Dubai – Al Rashidiya",
+        "ar": "دبي، الراشدية"
+      },
+      "phone": "800900",
+      "url": "https://www.dm.gov.ae/historic_item/smart-sustainability-oasis-al-rashidiya-park/",
+      "directions": "https://www.google.com/maps/dir/?api=1&destination=25.2287573%2C55.3942196",
+      "lat": 25.2287573,
+      "lon": 55.3942196,
+      "acceptsWaste": [
+        "plastic",
+        "electronics"
+      ],
+      "wasteFinderOnly": true
     }
   ]
 }
