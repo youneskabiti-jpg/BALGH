@@ -44,10 +44,16 @@ CREATE TABLE admin_staff (
   areas text[] NOT NULL DEFAULT '{}',
   categories text[] NOT NULL DEFAULT '{}',
   organization_id text REFERENCES admin_organizations(id),
+  email text UNIQUE CHECK (
+    email IS NULL OR (email=lower(trim(email)) AND length(email) BETWEEN 3 AND 254
+      AND email ~ '^[^@[:space:][:cntrl:]]+@[^@[:space:][:cntrl:].]+([.][^@[:space:][:cntrl:].]+)+$')
+  ),
+  phone text UNIQUE CHECK (phone IS NULL OR phone ~ '^[+][1-9][0-9]{7,14}$'),
   password_hash text,
   totp_secret text,
   last_step bigint NOT NULL DEFAULT -1 CHECK (last_step >= -1),
   CHECK ((role IN ('authority','volunteer')) = (organization_id IS NOT NULL)),
+  CHECK (role='owner' OR (email IS NOT NULL AND phone IS NOT NULL)),
   CHECK (status <> 'active' OR (password_hash IS NOT NULL AND totp_secret IS NOT NULL))
 );
 CREATE UNIQUE INDEX admin_single_owner_idx ON admin_staff ((role)) WHERE role='owner';
@@ -60,6 +66,15 @@ CREATE TABLE admin_invites (
   used_at bigint
 );
 CREATE INDEX admin_invites_staff_idx ON admin_invites(staff_id);
+-- Staging only. The trusted application encrypts the payload before insertion.
+-- The HTTP runtime cannot read, edit, delete, or deliver queue contents.
+CREATE TABLE admin_delivery_outbox (
+  id text PRIMARY KEY,
+  kind text NOT NULL CHECK (kind IN ('email','sms')),
+  to_address text NOT NULL CHECK (length(to_address) BETWEEN 3 AND 254),
+  payload text NOT NULL CHECK (length(payload) BETWEEN 24 AND 10000),
+  created_at bigint NOT NULL CHECK (created_at>0)
+);
 CREATE TABLE admin_sessions (
   digest text PRIMARY KEY CHECK (digest ~ '^[0-9a-f]{64}$'),
   staff_id text NOT NULL REFERENCES admin_staff(id),
@@ -163,7 +178,7 @@ $$;
 -- DDL/bootstrap owner can seed synthetic identities; the HTTP login is intentionally distinct.
 -- Auth-flow markers must be installed LOCAL only after password/TOTP or invite validation.
 CREATE FUNCTION balgh_admin_staff_write_check() RETURNS trigger
-LANGUAGE plpgsql SET search_path=pg_catalog,public AS $
+LANGUAGE plpgsql SET search_path=pg_catalog,public AS $staff_guard$
 DECLARE
   caller admin_staff%ROWTYPE;
   auth_flow text := nullif(current_setting('balgh.auth_flow',true),'');
@@ -175,9 +190,9 @@ BEGIN
     IF balgh_admin_actor_id() IS NOT NULL OR auth_staff_id IS DISTINCT FROM OLD.id THEN
       RAISE insufficient_privilege USING MESSAGE='Credential write context does not match the account';
     END IF;
-    IF (NEW.id,NEW.username,NEW.name,NEW.role,NEW.permissions,NEW.areas,NEW.categories,NEW.organization_id)
+    IF (NEW.id,NEW.username,NEW.name,NEW.role,NEW.permissions,NEW.areas,NEW.categories,NEW.organization_id,NEW.email,NEW.phone)
        IS DISTINCT FROM
-       (OLD.id,OLD.username,OLD.name,OLD.role,OLD.permissions,OLD.areas,OLD.categories,OLD.organization_id)
+       (OLD.id,OLD.username,OLD.name,OLD.role,OLD.permissions,OLD.areas,OLD.categories,OLD.organization_id,OLD.email,OLD.phone)
        OR NEW.last_step<=OLD.last_step OR NEW.last_step<0 THEN
       RAISE insufficient_privilege USING MESSAGE='Invalid credential transition';
     END IF;
@@ -206,6 +221,7 @@ BEGIN
   IF TG_OP='INSERT' THEN
     IF NOT ('addStaff'=ANY(caller.permissions)) OR NEW.role='owner' OR NEW.status<>'invited'
       OR NEW.password_hash IS NOT NULL OR NEW.totp_secret IS NOT NULL OR NEW.last_step<>-1
+      OR NEW.email IS NULL OR NEW.phone IS NULL
       OR (cardinality(NEW.permissions)>0 AND NOT ('managePermissions'=ANY(caller.permissions))) THEN
       RAISE insufficient_privilege USING MESSAGE='This staff invitation is not authorized';
     END IF;
@@ -218,9 +234,9 @@ BEGIN
     END IF;
   ELSE
     IF NOT ('managePermissions'=ANY(caller.permissions)) OR OLD.role='owner'
-      OR (NEW.id,NEW.username,NEW.name,NEW.role,NEW.organization_id,NEW.password_hash,NEW.totp_secret,NEW.last_step)
+      OR (NEW.id,NEW.username,NEW.name,NEW.role,NEW.organization_id,NEW.email,NEW.phone,NEW.password_hash,NEW.totp_secret,NEW.last_step)
         IS DISTINCT FROM
-        (OLD.id,OLD.username,OLD.name,OLD.role,OLD.organization_id,OLD.password_hash,OLD.totp_secret,OLD.last_step)
+        (OLD.id,OLD.username,OLD.name,OLD.role,OLD.organization_id,OLD.email,OLD.phone,OLD.password_hash,OLD.totp_secret,OLD.last_step)
       OR (OLD.status='invited' AND NEW.status='active')
       OR (OLD.status<>'invited' AND NEW.status='invited') THEN
       RAISE insufficient_privilege USING MESSAGE='This staff access change is not authorized';
@@ -249,7 +265,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END
-$;
+$staff_guard$;
 CREATE TRIGGER admin_staff_write_guard BEFORE INSERT OR UPDATE ON admin_staff
   FOR EACH ROW EXECUTE FUNCTION balgh_admin_staff_write_check();
 
@@ -377,6 +393,20 @@ CREATE POLICY balgh_messages_create ON admin_messages FOR INSERT WITH CHECK (
       CASE WHEN kind='reply' THEN 'replyToReporter' ELSE 'addInternalComments' END))
 );
 
+ALTER TABLE admin_delivery_outbox ENABLE ROW LEVEL SECURITY;
+ALTER TABLE admin_delivery_outbox FORCE ROW LEVEL SECURITY;
+CREATE POLICY balgh_delivery_create ON admin_delivery_outbox FOR INSERT WITH CHECK (
+  kind='email' AND EXISTS (
+    SELECT 1 FROM admin_staff issuer
+    JOIN admin_staff recipient ON recipient.email=to_address AND recipient.status='invited'
+    WHERE issuer.id=balgh_admin_actor_id() AND issuer.status='active'
+      AND 'addStaff'=ANY(issuer.permissions) AND recipient.role<>'owner'
+      AND (issuer.role='owner' OR (issuer.role='staff' AND recipient.role='staff'
+        AND cardinality(recipient.permissions)=0
+        AND recipient.areas <@ issuer.areas AND recipient.categories <@ issuer.categories))
+  )
+);
+
 ALTER TABLE admin_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin_events FORCE ROW LEVEL SECURITY;
 CREATE POLICY balgh_events_audit ON admin_events FOR SELECT USING (balgh_admin_is_auditor());
@@ -384,12 +414,13 @@ CREATE POLICY balgh_events_audit ON admin_events FOR SELECT USING (balgh_admin_i
 -- reporter and rejected/unauthenticated actions without requiring a report-visible actor context.
 CREATE POLICY balgh_events_create ON admin_events FOR INSERT WITH CHECK (true);
 
-REVOKE ALL ON admin_staff,admin_organizations,admin_invites,admin_sessions,admin_attempts,
+REVOKE ALL ON admin_staff,admin_organizations,admin_invites,admin_delivery_outbox,admin_sessions,admin_attempts,
   admin_reports,admin_gps,admin_photos,admin_messages,admin_events FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO balgh_admin_runtime;
 GRANT SELECT,INSERT ON admin_staff TO balgh_admin_runtime;
 GRANT UPDATE (status,permissions,areas,categories,password_hash,totp_secret,last_step) ON admin_staff TO balgh_admin_runtime;
 GRANT SELECT,INSERT,UPDATE ON admin_invites TO balgh_admin_runtime;
+GRANT INSERT ON admin_delivery_outbox TO balgh_admin_runtime;
 GRANT SELECT,INSERT ON admin_organizations TO balgh_admin_runtime;
 GRANT SELECT,INSERT,DELETE ON admin_sessions TO balgh_admin_runtime;
 GRANT SELECT,INSERT,UPDATE,DELETE ON admin_attempts TO balgh_admin_runtime;

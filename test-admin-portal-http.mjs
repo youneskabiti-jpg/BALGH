@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createHmac,randomUUID} from 'node:crypto';
+import {createDecipheriv,createHmac,randomUUID} from 'node:crypto';
 import {Pool} from 'pg';
 import {startAdmin} from './admin-server.mjs';
 import {PERMISSIONS,digestToken,hashPassword,issueToken,makeTotpSecret,sealTotpSecret} from './admin-access.mjs';
@@ -132,14 +132,38 @@ test('isolated HTTP authorization, public tracking and administrative audit',{sk
   status(await act(owner,'reply',{text:'Invalid csrf body'},{csrf:false}),403);
 
   // Invite and activate a genuine scoped staff account through the public enrollment flow.
+
   const invitePath=adminPath+'/staff/invites';
+  const contacts=new Map();
+  function contact(name){
+   if(!contacts.has(name))contacts.set(name,{email:'demo-'+name+'@example.test',
+    phone:'+97150000'+String(contacts.size+1).padStart(4,'0')});
+   return contacts.get(name);
+  }
+  async function invitationToken(response,email){
+   assert.equal(response.token,undefined,'invite token remains on private email channel');
+   assert.equal(response.queued,true);
+   const q=await db.query('SELECT id,kind,payload FROM admin_delivery_outbox WHERE to_address=$1',[email]);
+   assert.equal(q.rows.length,1,'synthetic-only enrollment email queued');
+   const row=q.rows[0],raw=Buffer.from(row.payload,'base64url');
+   const d=createDecipheriv('aes-256-gcm',Buffer.from(env.BALGH_ADMIN_KEY,'base64url'),raw.subarray(0,12));
+   d.setAAD(Buffer.from('balgh-admin-outbox-v1:'+row.kind+':'+row.id));d.setAuthTag(raw.subarray(12,28));
+   const msg=JSON.parse(Buffer.concat([d.update(raw.subarray(28)),d.final()]).toString('utf8'));
+   assert.equal(msg.purpose,'invite');
+   const u=new URL(msg.url,origin);
+   assert.equal(u.searchParams.has('invite'),false);
+   return new URLSearchParams(u.hash.slice(1)).get('invite');
+  }
   const scope={role:'staff',areas:['liwa'],categories:['roads'],permissions:['viewReports']};
-  const inv=status(await post(owner,invitePath,{...scope,name:'Synthetic View Only',username:'demo-view'}),200,201);
-  assert.match(inv.token,/^[A-Za-z0-9_-]{43}$/);
+  const hc=contact('view');
+  const inv=status(await post(owner,invitePath,{...scope,name:'Synthetic View Only',username:'demo-view',...hc}),200,201,202);
+  const invite=await invitationToken(inv,hc.email);
+  assert.match(invite??'',/^[A-Za-z0-9_-]{43}$/);
   const helper={};
-  const hs=status(await post(helper,adminPath+'/onboard/begin',{token:inv.token}),200);
+  const hs=status(await post(helper,adminPath+'/onboard/begin',{token:invite}),200);
   assert.equal(hs.username,'demo-view');
-  assert.equal(status(await post(helper,adminPath+'/onboard/finish',{token:inv.token,password:pw,code:codeAt(hs.secret)}),200,201).user.role,'staff');
+  assert.equal(status(await post(helper,adminPath+'/onboard/finish',{token:invite,...hc,password:pw,code:codeAt(hs.secret)}),200,201).user.role,'staff');
+  status(await post({},adminPath+'/onboard/finish',{token:invite,...hc,password:pw,code:codeAt(hs.secret)}),400,401,403,404,409,410);
   const helperId=status(await get(helper,adminPath+'/session'),200).user.id;
   assert.ok(helperId);
   assert.equal(status(await get(helper,adminPath+'/reports'),200).reports.length,0);
@@ -154,7 +178,7 @@ test('isolated HTTP authorization, public tracking and administrative audit',{sk
    ['reply',{text:'must be forbidden'}],['comment',{text:'must be forbidden'}],
    ['afterPhoto',{image:photo,share:true}],['assign',{assigneeId:ownerId}],['status',{status:'in_review'}],['close',{}]
   ]) status(await act(helper,action,body),403,404);
-  status(await post(helper,invitePath,{...scope,name:'Denied',username:'must-not-enroll'}),403,404);
+  status(await post(helper,invitePath,{...scope,name:'Denied',username:'must-not-enroll',...contact('must-not-enroll')}),403,404);
   status(await post(helper,adminPath+'/staff/'+ownerId+'/access',{...scope,status:'active'}),403,404);
   status(await get(helper,adminPath+'/audit'),403,404);
 
@@ -163,8 +187,8 @@ test('isolated HTTP authorization, public tracking and administrative audit',{sk
   async function fixtureUser(name,permission,qualifiers={}){
    const id=randomUUID(), secret=makeTotpSecret(), granted=['viewReports',...permission], username='demo-'+name;
    const access={role:'staff',areas:['liwa'],categories:['roads'],organization:null,...qualifiers};
-   await db.query("INSERT INTO admin_staff(id,username,name,role,status,permissions,areas,categories,organization_id,password_hash,totp_secret) VALUES($1,$2,$3,$4,'active',$5,$6,$7,$8,$9,$10)",
-    [id,username,'Synthetic '+name,access.role,granted,access.areas,access.categories,access.organization,hash,sealTotpSecret(secret,env.BALGH_ADMIN_KEY,id)]);
+   await db.query("INSERT INTO admin_staff(id,username,name,role,status,permissions,areas,categories,organization_id,password_hash,totp_secret,email,phone) VALUES($1,$2,$3,$4,'active',$5,$6,$7,$8,$9,$10,$11,$12)",
+    [id,username,'Synthetic '+name,access.role,granted,access.areas,access.categories,access.organization,hash,sealTotpSecret(secret,env.BALGH_ADMIN_KEY,id),contact(name).email,contact(name).phone]);
    const u={id};
    assert.equal(status(await post(u,adminPath+'/login',{username,password:pw,code:codeAt(secret)}),200).user.id,id);
    return u;
@@ -225,12 +249,22 @@ test('isolated HTTP authorization, public tracking and administrative audit',{sk
   assert.equal((await detail(owner)).status,'closed');
   status(await act(owner,'reply',{text:'closed must not be mutable'}),400,403,409,422);
 
+  const adder=await fixtureUser('staff-adder',['addStaff']);
+  status(await post(adder,invitePath,{...scope,name:'Denied grant through invite',username:'demo-add-invalid',...contact('add-invalid')}),403,404);
+  const delegated=status(await post(adder,invitePath,{role:'staff',name:'Synthetic extra invite',username:'demo-delegated',...contact('delegated'),
+   areas:[],categories:[],permissions:[]}),200,201,202);
+  assert.match((await invitationToken(delegated,contact('delegated').email))??'',/^[A-Za-z0-9_-]{43}$/);
   const accessPath=adminPath+'/staff/'+helperId+'/access';
-  status(await post(owner,accessPath,{status:'suspended',areas:['liwa'],categories:['roads'],permissions:['viewReports']}),200,201);
+  status(await post(adder,accessPath,{status:'suspended',areas:['liwa'],categories:['roads'],permissions:['viewReports']}),403,404);
+  const manager=await fixtureUser('permission-manager',['managePermissions']);
+  status(await post(manager,invitePath,{role:'staff',name:'Denied staff',username:'demo-no-add',...contact('no-add'),
+   areas:[],categories:[],permissions:[]}),403,404);
+  status(await post(manager,accessPath,{status:'active',areas:['liwa'],categories:['roads'],permissions:['viewReports','viewExactGps']}),403,404);
+  status(await post(manager,accessPath,{status:'suspended',areas:['liwa'],categories:['roads'],permissions:['viewReports']}),200,201);
   const disabled=await get(helper,adminPath+'/reports');status(disabled,401,403);
   const events=status(await get(owner,adminPath+'/audit'),200).events;
   assert.ok(Array.isArray(events)&&events.length>=12);
-  for(const secret of [ownerToken,setup.secret,inv.token,intake.trackingCode,photo,pw,note,reply]){
+  for(const secret of [ownerToken,setup.secret,invite,hc.email,hc.phone,intake.trackingCode,photo,pw,note,reply]){
    assert.ok(!containsDeep(events,secret),'audit leaks protected contents');
   }
   const counts=(await db.query('SELECT count(*) n FROM admin_photos')).rows[0];

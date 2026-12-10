@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createCipheriv,createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { Pool } from 'pg';
@@ -21,6 +21,23 @@ const hash=(key,val)=>createHmac('sha256',key).update(val).digest('base64url');
 const iso=()=>new Date().toISOString();
 const tokenOk=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{43}$/.test(v)&&Buffer.from(v,'base64url').toString('base64url')===v;
 const username=v=>{const n=small(v,80).toLowerCase();need(/^[a-z0-9][a-z0-9_.-]{2,69}$/.test(n),400,'Invalid username');return n;};
+const emailAddress=(v)=>{
+ const e=small(v,160).toLowerCase();
+ need(/^[a-z0-9_!#$%&'*+/=?^.\x60{|}~-]+@[a-z0-9.-]+\.test$/.test(e)&&!e.includes('..'),400,'Use a fictional .test email address in staging');
+ return e;
+};
+const phoneNumber=(v)=>{
+ const p=small(v,32).replace(/[\s().-]/g,'');
+ need(/^\+[1-9][0-9]{7,14}$/.test(p),400,'Enter an international test phone number');return p;
+};
+async function queueInvite(c,opts,to,url){
+ const id=randomUUID(),kind='email',iv=randomBytes(12),key=opts.key;
+ const cipher=createCipheriv('aes-256-gcm',key,iv);
+ cipher.setAAD(Buffer.from('balgh-admin-outbox-v1:'+kind+':'+id,'utf8'));
+ const content=Buffer.concat([cipher.update(JSON.stringify({purpose:'invite',url}),'utf8'),cipher.final()]);
+ const packet=Buffer.concat([iv,cipher.getAuthTag(),content]).toString('base64url');
+ await run(c,'INSERT INTO admin_delivery_outbox(id,kind,to_address,payload,created_at) VALUES($1,$2,$3,$4,$5)',id,kind,to,packet,Date.now());
+}
 const reportsPermission=Object.freeze({reply:'replyToReporter',comment:'addInternalComments',afterPhoto:'uploadAfterPhotos',assign:'assignReports',status:'changeReportStatus',close:'closeReports'});
 const htmlFiles=Object.freeze({'/icon.svg':'icon.svg','/':'portal-entry.html','/admin':'admin.html','/admin/':'admin.html','/admin.html':'admin.html','/admin.css':'admin.css','/admin.js':'admin.js','/track':'portal-entry.html','/track/':'portal-entry.html','/portal-entry.css':'portal-entry.css','/portal-entry.js':'portal-entry.js'});
 const mime={'svg':'image/svg+xml','html':'text/html; charset=utf-8','js':'text/javascript; charset=utf-8','css':'text/css; charset=utf-8'};
@@ -111,13 +128,14 @@ function validScope(v){
 
 
 async function signIn(pool,opts,req,res,b){
- const name=username(b.username);
+ const rawName=small(b.username,160);
+ const name=rawName.includes('@')?emailAddress(rawName):username(rawName);
  await throttle(pool,opts,'login-global',150,600);
  await throttle(pool,opts,'login:'+name,12,600);
  need(typeof b.password==='string'&&b.password.length<=256,401,'Invalid credentials');
  const raw=issueToken(),csrf=hash(opts.key,'csrf:'+raw);
  const account=await transaction(pool,async c=>{
-  const s=await one(c,'SELECT * FROM admin_staff WHERE username=$1 FOR UPDATE',name);
+  const s=await one(c,'SELECT * FROM admin_staff WHERE username=$1 OR email=$1 FOR UPDATE',name);
   const valid=await verifyPassword(b.password,s?.password_hash||DUMMY_PASSWORD_HASH);
   if(!valid||s?.status!=='active'||!s.totp_secret)fail(401,'Invalid credentials');
   let step;
@@ -149,9 +167,10 @@ async function onboarding(pool,opts,b,finishing,res){
   if(!finishing){
    const secret=inv.secret_encrypted?unsealTotpSecret(inv.secret_encrypted,opts.key.toString('base64url'),staff.id):makeTotpSecret();
    if(!inv.secret_encrypted)await run(c,'UPDATE admin_invites SET secret_encrypted=$1 WHERE digest=$2',sealTotpSecret(secret,opts.key.toString('base64url'),staff.id),d);
-   return {username:staff.username,secret,setupUri:'otpauth://totp/'+encodeURIComponent('BALGH:'+staff.username)+'?secret='+encodeURIComponent(secret)+'&issuer=BALGH&algorithm=SHA1&digits=6&period=30'};
+   return {username:staff.username,requiresContact:staff.role!=='owner',secret,setupUri:'otpauth://totp/'+encodeURIComponent('BALGH:'+staff.username)+'?secret='+encodeURIComponent(secret)+'&issuer=BALGH&algorithm=SHA1&digits=6&period=30'};
   }
   need(inv.secret_encrypted,409,'Set up your authenticator first');
+  if(staff.role!=='owner')need(emailAddress(b.email)===staff.email&&phoneNumber(b.phone)===staff.phone,403,'Contact information does not match the invitation');
   const step=verifyTotp({secret:unsealTotpSecret(inv.secret_encrypted,opts.key.toString('base64url'),staff.id),code:b.code,now:Date.now(),lastStep:-1});
   need(Number.isSafeInteger(step),401,'Invalid verification code');
   pwd=await hashPassword(b.password);
@@ -216,7 +235,7 @@ async function inScope(c,a,r,p='viewReports'){
 async function assignedCandidates(c,a,r){
  if(!has(a,'assignReports'))return [];
  const list=await rows(c, "SELECT id,name,role,status,permissions,areas,categories,organization_id FROM admin_staff WHERE role<>'owner' AND status='active' AND $1=ANY(areas) AND $2=ANY(categories) AND 'viewReports'=ANY(permissions) ORDER BY name LIMIT 80",r.area,r.category);
- return list.filter(s=>a.role==='owner'||(a.organizationId&&s.organization_id===a.organizationId)).map(s=>({id:s.id,name:s.name}));
+ return list.filter(s=>a.role==='owner'||a.role==='staff'&&s.role==='staff'||(a.organizationId&&s.organization_id===a.organizationId)).map(s=>({id:s.id,name:s.name}));
 }
 async function reportDetail(c,a,id){
  requirement(a,'viewReports');
@@ -257,7 +276,7 @@ async function operate(c,a,id,b){
   const s=await one(c,'SELECT * FROM admin_staff WHERE id=$1 FOR SHARE',b.assigneeId);
   const assignee=sanitizeStaff(s);
   need(assignee?.role!=='owner'&&has(assignee,'viewReports'),409,'This team member is not eligible');
-  need(a.role==='owner'||a.organizationId&&a.organizationId===assignee.organizationId,403,'Assignment must stay within scope');
+  need(a.role==='owner'||a.role==='staff'&&assignee.role==='staff'||a.organizationId&&a.organizationId===assignee.organizationId,403,'Assignment must stay within scope');
   const dest={...r,assigned_to:assignee.id,organization_id:assignee.organizationId};
   need(await inScope(c,assignee,dest),409,'Assignee does not cover this area or category');
   need(await run(c,'UPDATE admin_reports SET assigned_to=$1,organization_id=$2,updated_at=$3 WHERE id=$4',assignee.id,assignee.organizationId,at,id)===1,409,'Assignment was not applied');detail=assignee.id;
@@ -276,19 +295,21 @@ async function validOrganization(c,access){
  const o=orgView(await one(c,'SELECT * FROM admin_organizations WHERE id=$1',access.organizationId));
  need(o?.type===access.role&&o.synthetic===true&&o.status==='active'&&Boolean(o.approvedEvidence)&&access.areas.every(x=>o.areas.includes(x))&&access.categories.every(x=>o.categories.includes(x)),403,'Use an approved synthetic organization with matching scope');
 }
-async function invite(c,a,b,origin){
+async function invite(c,a,b,origin,opts){
  requirement(a,'addStaff');
  const role=b.role??'staff';need(role!=='owner',403,'The owner cannot be invited');
  if(role!=='staff')ownerOnly(a);
- if(!has(a,'managePermissions'))need(!b.permissions?.length&&!b.areas?.length&&!b.categories?.length,403,'No permission to set grants');
+ if(a.role!=='owner'||!has(a,'managePermissions'))need(!b.permissions?.length&&!b.areas?.length&&!b.categories?.length,403,'Only the owner can set initial invitation grants');
  const access=validScope({role,permissions:b.permissions,areas:b.areas,categories:b.categories,organizationId:b.organizationId||null});
  addStaffScope(a,access);await validOrganization(c,access);
- const name=small(b.name,100),login=username(b.username);need(name,400,'Enter a staff name');
+ const name=small(b.name,100),email=emailAddress(b.email),phone=phoneNumber(b.phone);need(name,400,'Enter a staff name');
+ const login=b.username?username(b.username):'staff-'+randomBytes(7).toString('hex');
  const id=randomUUID(),token=issueToken();
- try{await run(c,'INSERT INTO admin_staff(id,username,name,role,status,permissions,areas,categories,organization_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',id,login,name,role,'invited',access.permissions,access.areas,access.categories,access.organizationId);}
- catch(e){if(e?.code==='23505')fail(409,'Username already exists');throw e;}
+ try{await run(c,'INSERT INTO admin_staff(id,username,name,role,status,permissions,areas,categories,organization_id,email,phone) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',id,login,name,role,'invited',access.permissions,access.areas,access.categories,access.organizationId,email,phone);}
+ catch(e){if(e?.code==='23505')fail(409,'A matching staff account already exists');throw e;}
  await run(c,'INSERT INTO admin_invites(digest,staff_id,expires_at) VALUES($1,$2,$3)',digestToken(token),id,Date.now()+3600_000);
- await event(c,a.id,'staff_invited',null,id);return reply(201,{token,url:origin+'/admin#invite='+encodeURIComponent(token)});
+ await queueInvite(c,opts,email,origin+'/admin#invite='+encodeURIComponent(token));
+ await event(c,a.id,'staff_invited',null,id);return reply(201,{queued:true});
 }
 async function editStaff(c,a,id,b){
  requirement(a,'managePermissions');need(a.id!==id,403,'You cannot change your own access');
@@ -307,7 +328,7 @@ async function editStaff(c,a,id,b){
  await event(c,a.id,'staff_permissions_changed',null,id);
  return reply(200,{ok:true});
 }
-async function staffRoutes(c,a,method,path,b,origin){
+async function staffRoutes(c,a,method,path,b,origin,opts){
  if(path==='/api/admin/staff'&&method==='GET'){
   need(has(a,'addStaff')||has(a,'managePermissions'),403,'Permission denied');
   const source=await rows(c,"SELECT id,username,name,role,status,permissions,areas,categories,organization_id FROM admin_staff WHERE role<>'owner' ORDER BY name LIMIT 120");
@@ -315,7 +336,7 @@ async function staffRoutes(c,a,method,path,b,origin){
   const organizations=a.role==='owner'?(await rows(c,'SELECT * FROM admin_organizations ORDER BY name LIMIT 100')).map(orgView):[];
   await event(c,a.id,'staff_list_view');return reply(200,{staff:ff,organizations});
  }
- if(path==='/api/admin/staff/invites'&&method==='POST')return invite(c,a,b,origin);
+ if(path==='/api/admin/staff/invites'&&method==='POST')return invite(c,a,b,origin,opts);
  const target=path.match(new RegExp('^/api/admin/staff/'+routeId+'/access$'));
  if(target&&method==='POST')return editStaff(c,a,target[1],b);
  if(path==='/api/admin/authorities'&&method==='POST'){
@@ -406,7 +427,7 @@ async function handle(pool,opts,req,res,origin,href){
   if(path==='/api/admin/logout'&&method==='POST'){
    await run(c,'DELETE FROM admin_sessions WHERE digest=$1',digestToken(raw));await event(c,s.actor.id,'staff_logout');sessionCookie(res,opts.local,'',0);return reply(200,{ok:true});
   }
-  return staffRoutes(c,s.actor,method,path,b,origin);
+  return staffRoutes(c,s.actor,method,path,b,origin,opts);
  });
 }
 export async function startAdmin(env=process.env){

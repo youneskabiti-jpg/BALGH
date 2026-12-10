@@ -97,6 +97,14 @@ const sections=[
  ['statistics',['الإحصاءات','Statistics'],()=>has('viewReports')],
  ['audit',['سجل التدقيق','Audit log'],()=>person()?.role==='owner'],
 ];
+const emailField=()=>input(T('البريد الإلكتروني','Email address'),'email','email',{autocomplete:'email',maxlength:254,required:true});
+const phoneField=()=>input(T('رقم الهاتف مع رمز الدولة','Phone number with country code'),'phone','tel',{autocomplete:'tel',inputmode:'tel',dir:'ltr',placeholder:'+971501234567',maxlength:25,required:true});
+function contact(form){
+ const email=String(form.get('email')??'').trim().toLowerCase(),phone=String(form.get('phone')??'').trim().replace(/[\s\-().]/g,'');
+ if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)||email.length>254)throw new Error(T('أدخل بريدًا إلكترونيًا صالحًا.','Enter a valid email address.'));
+ if(!/^\+[1-9]\d{7,14}$/.test(phone))throw new Error(T('أدخل رقمًا دوليًا يبدأ بـ + ورمز الدولة.','Enter an international phone number beginning with + and its country code.'));
+ return {email,phone};
+}
 const login=()=>panel([
  h2(T('تسجيل دخول الموظفين','Staff sign-in')),
  p(T('بوابة خاصة للموظفين والجهات المصرّح لها. البلاغات العامة لا تتطلب حسابًا.','Restricted to authorized staff and organizations. Members of the public do not need an account to report.'),'muted'),
@@ -106,7 +114,7 @@ const login=()=>panel([
   if(!person())throw new Error(T('لم تُنشأ جلسة دخول.','A signed-in session was not created.'));
   await choose('dashboard',false);
  },
- input(T('اسم المستخدم','Username'),'username','text',{autocomplete:'username',required:true,maxlength:120}),
+ input(T('البريد الإلكتروني أو اسم المستخدم','Email or username'),'username','text',{autocomplete:'username',required:true,maxlength:254}),
  input(T('كلمة المرور','Password'),'password','password',{autocomplete:'current-password',required:true,maxlength:180}),
  input(T('رمز التحقق من تطبيق المصادقة','Code from your authenticator'),'code','text',{autocomplete:'one-time-code',inputmode:'numeric',pattern:'[0-9]{6}',maxlength:6,required:true}),
  submit(T('دخول آمن','Sign in'))),
@@ -118,18 +126,20 @@ function onboard(){
   p(T('استخدم تطبيق مصادقة لتفعيل التحقق بخطوتين. لا تشارك بيانات الدعوة.','Use an authenticator to set up two-step verification. Do not share the invitation.'),'muted'),
   actionForm(async()=>{enrollment=await api('/onboard/begin',{body:{token:invite},anonymous:true});await render();},submit(T('ابدأ تفعيل الحساب','Start account setup')))
  ],'auth');
+ const needsContact=enrollment.requiresContact===true;
  return panel([
   h2(T('فعّل التحقق بخطوتين','Set up two-step verification')),
-  p(T('أضف حسابًا في تطبيق المصادقة بإدخال المفتاح يدويًا. بعدها أدخل رمز الستة أرقام.','Add an account in your authenticator using manual key entry, then enter its six-digit code.')),
+  p(needsContact?T('استخدم البريد ورقم الهاتف المسجلين في دعوتك. اختر كلمة مرور وأضف المفتاح في تطبيق المصادقة.','Use the email and phone number recorded on your invitation. Set a password and add the key to your authenticator app.'):T('اختر كلمة مرور وأضف المفتاح في تطبيق المصادقة.','Set a password and add the key to your authenticator app.')),
   p([T('الحساب: ','Account: '),node('bdi',{},enrollment.username||'')]),
   p([T('مفتاح التطبيق: ','Authenticator key: '),node('code',{dir:'ltr'},enrollment.secret||'')]),
   actionForm(async d=>{
    if(d.get('password')!==d.get('repeat'))throw new Error(T('كلمتا المرور غير متطابقتين.','The passwords do not match.'));
-   useSession(await api('/onboard/finish',{body:{token:invite,password:d.get('password'),code:d.get('code')},anonymous:true}));
+   useSession(await api('/onboard/finish',{body:{token:invite,password:d.get('password'),code:d.get('code'),...(needsContact?contact(d):{})},anonymous:true}));
    if(!person())useSession(await api('/session'));
    if(!person())throw new Error(T('لم تُنشأ جلسة دخول.','A signed-in session was not created.'));
    enrollment=null;await choose('dashboard',false);
   },
+  needsContact?[emailField(),phoneField()]:null,
   input(T('كلمة مرور جديدة','New password'),'password','password',{autocomplete:'new-password',minlength:12,maxlength:180,required:true}),
   input(T('أعد كلمة المرور','Repeat password'),'repeat','password',{autocomplete:'new-password',minlength:12,maxlength:180,required:true}),
   input(T('الرمز المكوّن من 6 أرقام','Six-digit code'),'code','text',{autocomplete:'one-time-code',inputmode:'numeric',pattern:'[0-9]{6}',maxlength:6,required:true}),
@@ -292,25 +302,20 @@ async function authorities(){
   panel(list(synthetic,orgSummary)));
 }
 function inviteOutput(value){
- const wrap=node('div',{className:'callout'});
- const token=phrase(value.token,'');let path='';
- if(!token&&value.url){try{const u=new URL(value.url,location.origin);if(u.origin===location.origin&&(u.pathname==='/admin.html'||u.pathname==='/admin')){path=u.href;}}catch{}}
- if(!path&&token)path=new URL('/admin.html#invite='+encodeURIComponent(token),location.origin).href;
- wrap.append(p(T('دعوة خاصة تُعرض الآن. شاركها مع المدعو فقط.','This private invitation is shown now. Share it only with the invitee.')));
- if(!path){wrap.append(p(T('لم يُرجع الخادم رابط دعوة صالحًا.','No valid invitation link was returned.')));return wrap;}
- // Keep the invitation out of anchor prefetch, outside requests, and query strings as far as the server permits.
- wrap.append(node('code',{dir:'ltr'},path),row(button(T('نسخ الرابط','Copy link'),async()=>{try{await navigator.clipboard.writeText(path);toast(T('تم نسخ الرابط.','Invitation link copied.'));}catch{toast(T('النسخ الآلي غير متاح. حدّد الرابط وانسخه يدويًا.','Automatic copy was unavailable. Select and copy the link manually.'),true);}})));
- return wrap;
+ if(value.queued!==true)throw new Error(T('تعذّر تأكيد تجهيز الدعوة التجريبية.','The test invitation could not be confirmed.'));
+ return node('div',{className:'callout'},p(T('دعوة تجريبية جاهزة ولم تُرسل بالبريد الحقيقي.','A test invitation is ready; no real email was sent.')));
 }
 function inviteForm(organizations){
  const result=node('div',{id:'invitationResult','aria-live':'polite'});
  return [actionForm(async f=>{
- const body={username:String(f.get('username')).trim(),name:String(f.get('name')).trim(),role:f.get('role'),
+ const body={...contact(f),name:String(f.get('name')).trim(),role:f.get('role'),
   areas:csv(f.get('areas')),categories:csv(f.get('categories')),permissions:f.getAll('permission')};
+ const username=String(f.get('username')??'').trim();if(username)body.username=username;
  if(f.get('organizationId'))body.organizationId=f.get('organizationId');
  result.replaceChildren();result.append(inviteOutput(await api('/staff/invites',{body})));
  },
- input(T('اسم المستخدم','Username'),'username','text',{autocomplete:'off',required:true,maxlength:120}),
+ emailField(),phoneField(),
+ input(T('اسم المستخدم (اختياري)','Username (optional)'),'username','text',{autocomplete:'off',maxlength:120}),
  input(T('الاسم للعرض','Display name'),'name','text',{autocomplete:'off',required:true,maxlength:120}),
  select(T('الدور','Role'),'role',['staff','authority','volunteer'].map(x=>[x,roleLabel(x)]),'staff'),
  select(T('جهة معتمدة مسبقًا (إن لزم)','Previously approved organization (if applicable)'),'organizationId',[['',T('بدون جهة','No organization')],...organizations.filter(o=>o.status==='active'||o.status==='approved').map(o=>[uid(o.id),o.name||o.id])],'',false),
