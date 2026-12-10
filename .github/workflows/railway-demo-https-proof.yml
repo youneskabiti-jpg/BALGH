@@ -1,0 +1,16 @@
+name: BALGH live HTTPS staging verification
+on:
+  push:
+    branches: [balgh-railway-https-proof]
+permissions:
+  contents: read
+jobs:
+  https:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node staging/verify-railway-https.mjs
