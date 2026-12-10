@@ -7,7 +7,7 @@ permissions:
 jobs:
   roads:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -16,10 +16,16 @@ jobs:
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
       - name: Use a fixed open dataset, not any visitor coordinates
         run: |
-          curl -fsSL --retry 2 --max-time 180 https://download.geofabrik.de/asia/gcc-states-latest.osm.pbf -o /tmp/balgh-osm.pbf
-          osmium extract -b 51.27,22.60,56.72,26.13 --strategy complete_ways /tmp/balgh-osm.pbf -o /tmp/balgh-uae.osm.pbf
-          osmium tags-filter /tmp/balgh-uae.osm.pbf w/highway=motorway,motorway_link,trunk,trunk_link,primary,primary_link,secondary,secondary_link,tertiary -o /tmp/balgh-roads.osm.pbf
-          osmium export /tmp/balgh-roads.osm.pbf -f geojson -o /tmp/balgh-roads.geojson
+          query='[out:json][timeout:55];(way["highway"~"^(motorway|trunk|primary)$"](22.65,51.30,26.10,56.66);way["highway"="secondary"](24.97,55.02,25.38,55.62););out tags geom qt;'
+          if curl -fsSG --max-time 70 --data-urlencode "data=$query" https://overpass-api.de/api/interpreter -o /tmp/balgh-overpass.json &&
+             node -e "process.exit(JSON.parse(require('fs').readFileSync('/tmp/balgh-overpass.json')).elements?.length>350?0:1)"; then
+            cp /tmp/balgh-overpass.json /tmp/balgh-roads.geojson
+          else
+            curl -fsSL --retry 1 --max-time 420 https://download.geofabrik.de/asia/gcc-states-latest.osm.pbf -o /tmp/balgh-osm.pbf
+            osmium extract -b 51.27,22.60,56.72,26.13 --strategy complete_ways /tmp/balgh-osm.pbf -o /tmp/balgh-uae.osm.pbf
+            osmium tags-filter /tmp/balgh-uae.osm.pbf w/highway=motorway,trunk,primary,secondary -o /tmp/balgh-roads.osm.pbf
+            osmium export /tmp/balgh-roads.osm.pbf -f geojson -o /tmp/balgh-roads.geojson
+          fi
       - name: Compact road layers
         run: node scripts/build-road-preview.mjs /tmp/balgh-roads.geojson
       - uses: actions/upload-artifact@v4
