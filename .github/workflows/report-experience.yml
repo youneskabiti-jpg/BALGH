@@ -1,7 +1,7 @@
-name: BALGH home layout verification
+name: BALGH card swap verification
 on:
   push:
-    branches: [home-cleanup-beta]
+    branches: [tile-swap-beta]
   workflow_dispatch:
 permissions:
   contents: read

@@ -44,8 +44,24 @@ try {
  await page.locator('.tile-drop[data-issue-tile=water]').waitFor();
  await touch('touchEnd',[]);
  await page.waitForFunction(()=>document.querySelector('[data-issue-tile]')?.dataset.issueTile==='coast');
- await page.waitForTimeout(550);
- await page.locator('[data-pin-tile=roads]').focus();
+ await page.waitForTimeout(700);
+ assert.equal(await page.locator('[data-pin-tile]').count(),0);
+ const beforeTap=await tiles.evaluateAll(nodes=>nodes.map(el=>el.dataset.issueTile));
+ const sourceHeading=page.locator('[data-issue-tile=roads] h3');
+ await sourceHeading.scrollIntoViewIfNeeded();
+ await touch('touchStart',[coords(await sourceHeading.boundingBox())]);
+ await page.locator('.tile-moving[data-issue-tile=roads]').waitFor();
+ await touch('touchEnd',[]);
+ await page.locator('.tile-selected[data-issue-tile=roads]').waitFor();
+ await page.locator('[data-issue-tile=water] h3').click();
+ const afterTap=await tiles.evaluateAll(nodes=>nodes.map(el=>el.dataset.issueTile));
+ const expected=[...beforeTap],i=expected.indexOf('roads'),j=expected.indexOf('water');
+ [expected[i],expected[j]]=[expected[j],expected[i]];
+ assert.deepEqual(afterTap,expected);
+ await page.locator('[data-toggle-tile-swap]').click();
+ await page.locator('[data-select-tile=roads]').focus();
+ await page.keyboard.press('Enter');
+ await page.locator('[data-select-tile=coast]').focus();
  await page.keyboard.press('Enter');
  assert.equal(await first(),'roads');
  await page.reload();
@@ -136,7 +152,7 @@ try {
  assert.equal((await deleting).status(),200);
  await report.waitFor({state:'detached'});
  assert.deepEqual(errors,[]);
- console.log('390px Chromium: long-press reorder, keyboard pin, visitor isolation, saved order and report regression passed');
+ console.log('390px Chromium: long-press swap, keyboard swap, intermediate cards unchanged, visitor isolation, saved order and report regression passed');
 } finally {
  await browser?.close();
  await svc?.close();
