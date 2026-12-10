@@ -275,6 +275,18 @@ test('isolated HTTP authorization, public tracking and administrative audit',{sk
   assert.equal(scheduled.canRecordRecurrence,true);
   const due=status(await get(owner,adminPath+'/followups'),200);
   assert.ok(!containsDeep(due,scheduled.reference),'Newly closed report is not due yet');
+  // Backdate only this synthetic fixture, via the isolated PostgreSQL operator.
+  const clockFixture=await db.connect();
+  try{
+   await clockFixture.query('BEGIN');
+   await clockFixture.query('ALTER TABLE admin_reports DISABLE TRIGGER admin_report_update_guard');
+   await clockFixture.query('UPDATE admin_reports SET updated_at=$1 WHERE id=$2',[new Date(Date.now()-8*86400000).toISOString(),ri.id]);
+   await clockFixture.query('ALTER TABLE admin_reports ENABLE TRIGGER admin_report_update_guard');
+   await clockFixture.query('COMMIT');
+  }catch(e){await clockFixture.query('ROLLBACK');throw e;}finally{clockFixture.release();}
+  assert.ok(containsDeep(status(await get(owner,adminPath+'/followups'),200),scheduled.reference));
+  assert.ok(!containsDeep(status(await get(outsider,adminPath+'/followups'),200),scheduled.reference));
+  assert.ok(!containsDeep(status(await post({},'/api/tracking',tracking),200),'followupAt'));
   status(await act(closer,'recur',{prevention:'Synthetic blocked note'}),403,404);
   status(await act(owner,'recur',{prevention:'   '}),400,422);
   const recurrenceNote='Fictional recurrence: place a labelled collection point';
@@ -317,6 +329,7 @@ test('isolated HTTP authorization, public tracking and administrative audit',{sk
   }finally{await restricted.end();}
   const events=status(await get(owner,adminPath+'/audit'),200).events;
   assert.ok(Array.isArray(events)&&events.length>=12);
+  assert.ok(events.some(e=>e.action==='recurrence_reopened'&&e.reference===scheduled.reference));
   for(const secret of [ownerToken,setup.secret,invite,hc.email,hc.phone,intake.trackingCode,photo,pw,note,reply]){
    assert.ok(!containsDeep(events,secret),'audit leaks protected contents');
   }
