@@ -55,6 +55,10 @@ try {
  await page.locator('[data-app-back]').click();
  await page.locator('[data-issue-tile=roads] [data-open-waste]').click();
  await page.locator('#wasteType').waitFor();
+ await page.locator('[data-waste-report]').click();
+ assert.equal(await page.locator('#cat').inputValue(),'roads');
+ assert.equal(await page.locator('#reportForm [name=locationConsent]').isChecked(),false);
+ await page.locator('[data-app-back]').click();
  await page.locator('[data-app-back]').click();
  const tiles=page.locator('[data-issue-tile]');
  const first=()=>tiles.first().getAttribute('data-issue-tile');

@@ -396,7 +396,8 @@ function wasteFinder(){
  '<p class="small">'+T('الموقع يبقى في جهازك. المسافة، إن ظهرت، تُحسب على خط مستقيم.','Your location stays on this device. Distances are straight-line estimates.')+'</p>'+(wasteError?notice(wasteError):'')+(dirStatus?notice(dirStatus):'')+'</div>'+
  (results.length?'<div class="grid">'+results.map(({site,km},index)=>'<article class="card waste-result"><p class="small">'+(km===null?T('نقطة موثّقة؛ المسافة غير محسوبة','Verified point; distance not calculated'):T(index===0?'الأقرب في دليلنا: ':'المسافة: ',index===0?'Nearest in our directory: ':'Distance: ')+num(km)+' '+T('كم تقريبًا','km approx.'))+'</p><h2>'+esc(tr(site.name))+'</h2><p>'+esc(tr(site.note))+'</p><div class="row">'+(site.directions?href(site.directions,T('الاتجاهات','Directions')):'')+(/^\d+$/.test(site.phone||'')?href('tel:'+site.phone,T('اتصل للتأكد','Call to confirm')):'')+href(site.url,T('المصدر الرسمي','Official source'))+'</div></article>').join('')+'</div>':
  notice(!directoryChecked&&!dirStatus?T('جارٍ تحميل الدليل…','Loading the directory…'):T('ما وجدنا نقطة استقبال موثّقة تطابق النوع والمنطقة. تحقق من الخدمة الرسمية قبل الذهاب.','No verified drop-off matches this material and area. Check with the official service before travelling.')))+
- '<div class="panel waste-fallback"><strong>'+T('للاستلام أو الاستفسار في الظفرة','Collection or help in Al Dhafra')+'</strong><p>'+T('الأثاث ومخلفات الحدائق: استفسر عن خدمة الجمع. للبطاريات أو المواد المجهولة، اطلب توجيه الجهة المختصة ولا تضعها في حاويات التدوير العادية.','For furniture or garden waste, ask about collection. For batteries or unknown materials, ask the official service; do not put them in ordinary recycling bins.')+'</p><div class="row">'+href(portal,T('افتح تمّ','Open TAMM'))+href('https://www.tadweer.ae/media/al-dhafra-mobilisation-awareness-campaign-tajmeee-waste-collection',T('المصدر: خدمة الجمع في الظفرة','Source: Al Dhafra waste collection'))+'</div></div>';
+ '<div class="panel waste-home"><div><strong>'+T('ساعد في تطوير بلّغ','Help improve BALGH')+'</strong><p class="small">'+T('شفت مخلفات في طريقك؟ سجّل مكانها من مكان آمن. موقع البحث لا يُضاف إلى البلاغ تلقائيًا.','Saw litter on your route? Report its location from a safe spot. Your search location is not automatically attached.')+'</p></div>'+btn(T('شارك موقع نفايات في طريقك','Report litter on your route'),'data-waste-report="1"','outline')+'</div>'+
+  '<div class="panel waste-fallback"><strong>'+T('للاستلام أو الاستفسار في الظفرة','Collection or help in Al Dhafra')+'</strong><p>'+T('الأثاث ومخلفات الحدائق: استفسر عن خدمة الجمع. للبطاريات أو المواد المجهولة، اطلب توجيه الجهة المختصة ولا تضعها في حاويات التدوير العادية.','For furniture or garden waste, ask about collection. For batteries or unknown materials, ask the official service; do not put them in ordinary recycling bins.')+'</p><div class="row">'+href(portal,T('افتح تمّ','Open TAMM'))+href('https://www.tadweer.ae/media/al-dhafra-mobilisation-awareness-campaign-tajmeee-waste-collection',T('المصدر: خدمة الجمع في الظفرة','Source: Al Dhafra waste collection'))+'</div></div>';
 }
 function near(){
  const list=directory.filter(e=>!Array.isArray(e.categories)||e.categories.some(c=>c===selected))
@@ -578,6 +579,7 @@ document.addEventListener('click',async e=>{
  if(b.disabled)return;
  const d=b.dataset;
  if(d.openWaste)return go('waste');
+ if(d.wasteReport&&page==='waste'){selected='roads';return go('report');}
  if(d.wasteClear&&page==='waste'){
   geoAttempt++;wasteLoc=null;wasteError='';render();return;
  }
