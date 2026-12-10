@@ -128,8 +128,8 @@ test('publication and volunteer consent are explicit; voting only counts once pe
 });
 
 test('owner can confirm deletion of their own demo report, including resolved reports, not anyone else or ideas',async t=>{
- const base=await running(t), own=client(base), stranger=client(base);
- const trial={kind:'report',title:'Private synthetic deletion fixture',area:'Deira (demo)',description:'Fictional record',category:'camp',before:png,photoConsent:true,reviewConsent:true,location:{lat:23.1,lon:54.3},locationConsent:true};
+ const base=await running(t,{BALGH_REVIEWER_USERNAME:'demo-reviewer',BALGH_REVIEWER_PASSWORD:testPass}), own=client(base), stranger=client(base), reviewer=client(base);
+ const trial={kind:'report',title:'Private synthetic deletion fixture',area:'Other',manualArea:'Deira (demo)',description:'Fictional record',category:'camp',before:png,photoConsent:true,reviewConsent:true,location:{lat:23.1,lon:54.3},locationConsent:true};
  const {id}=await own('/api/records','POST',trial,201);
  const {id:untouched}=await own('/api/records','POST',{...trial,title:'Keep this separate fixture'},201);
  const {id:idea}=await own('/api/records','POST',{kind:'idea',title:'Keep this idea',description:'Synthetic',area:'Liwa',category:'camp'},201);
@@ -140,11 +140,15 @@ test('owner can confirm deletion of their own demo report, including resolved re
  await own(pending,'DELETE',{confirmDelete:true},403,'https://unrelated.example.test');
  await own('/api/records/'+idea,'DELETE',{confirmDelete:true},404);
  const prior=await own('/api/records');
- assert.equal(prior.find(r=>r.id===id).payload.area,trial.area);
+ assert.equal(prior.find(r=>r.id===id).payload.manualArea,trial.manualArea);
  assert.equal(prior.find(r=>r.id===id).payload.status,'resolved');
- assert.equal(prior.find(r=>r.id===id).payload.after,png);
+ assert.match(prior.find(r=>r.id===id).payload.after,/^data:image\//);
+ await reviewer('/api/reviewer/login','POST',{username:'demo-reviewer',password:testPass});
+ const priv=(await reviewer('/api/reviewer/cases/'+id)).case.payload;
+ assert.equal(priv.manualArea,undefined);assert.equal(priv.location,undefined);
  await own(pending,'DELETE',{confirmDelete:true});
  await own(pending,'DELETE',{confirmDelete:true},404);
+ await reviewer('/api/reviewer/cases/'+id,'GET',undefined,404);
  const after=await own('/api/records');
  assert.equal(after.some(r=>r.id===id),false);
  assert.equal(after.some(r=>r.id===untouched),true);
