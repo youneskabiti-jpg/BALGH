@@ -1,7 +1,7 @@
-name: BALGH Admin Portal synthetic staging
+name: BALGH evidence for the review
 on:
   push:
-    branches: [balgh-admin-staging-candidate]
+    branches: [balgh-admin-demo-evidence]
   workflow_dispatch:
 permissions:
   contents: read
@@ -51,3 +51,33 @@ jobs:
         run: node tests/admin-portal-browser.mjs
       - name: Build the isolated staging container without external publication
         run: docker build -f Dockerfile.admin -t balgh-admin-staging-smoke .
+      - name: Save verifiable synthetic UI screenshots for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: BALGH-Admin-verified-demo-screens
+          path: demo-evidence/*.png
+          if-no-files-found: error
+          retention-days: 14
+      - name: Produce a small real-screen contact sheet
+        run: |
+          python -m pip -q install Pillow==11.3.0
+          python - <<'PY'
+          from PIL import Image, ImageOps
+          import base64, hashlib
+          def fit(path,size):
+            im=Image.open(path).convert('RGB')
+            return ImageOps.contain(im,size)
+          sheet=Image.new('RGB',(950,950),'#f3f2e7')
+          for file,xy,bounds in [
+            ('01-owner-dashboard.png',(20,25),(910,365)),
+            ('02-staff-reply.png',(20,410),(360,505)),
+            ('03-guest-return-reply.png',(515,410),(415,505))]:
+            im=fit('demo-evidence/'+file,bounds)
+            sheet.paste(im,xy)
+          sheet.save('/tmp/balgh-demo.webp',quality=88,method=6)
+          data=open('/tmp/balgh-demo.webp','rb').read()
+          print('DEMO_SHA:'+hashlib.sha256(data).hexdigest())
+          b=base64.b64encode(data).decode()
+          for i in range(0,len(b),25000): print(f'DEMO_{i//25000:02d}:'+b[i:i+25000])
+          print('DEMO_LEN:'+str(len(b)))
+          PY

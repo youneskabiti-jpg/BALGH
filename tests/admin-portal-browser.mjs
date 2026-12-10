@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import {mkdir} from 'node:fs/promises';
 import {createHmac,randomUUID} from 'node:crypto';
 import {Pool} from 'pg';
-import {hashPassword,makeTotpSecret,sealTotpSecret} from '../admin-access.mjs';
+import {hashPassword,makeTotpSecret,sealTotpSecret,unsealTotpSecret} from '../admin-access.mjs';
 import { chromium } from 'playwright';
 import { startAdmin } from '../admin-server.mjs';
 const app=await startAdmin({...process.env,PORT:'0'}),origin='http://127.0.0.1:'+app.server.address().port;
@@ -9,14 +10,15 @@ const browser=await chromium.launch();
 const rootUrl=new URL(process.env.BALGH_ADMIN_TEST_OWNER_URL||'');
 assert.equal(rootUrl.hostname,'127.0.0.1');assert.equal(rootUrl.pathname,'/balgh_admin_staging');assert.equal(rootUrl.username,'postgres');
 const fixture=new Pool({connectionString:rootUrl.href,max:1});
-function verificationCode(secret){
+function verificationCode(secret,step=Math.floor(Date.now()/30000)){
  const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';const bytes=[];let bits=0,v=0;
  for(const ch of secret){v=(v<<5)|alphabet.indexOf(ch);bits+=5;if(bits>=8){bits-=8;bytes.push((v>>>bits)&255);}}
- const p=Buffer.alloc(8);p.writeBigUInt64BE(BigInt(Math.floor(Date.now()/30000)));
+ const p=Buffer.alloc(8);p.writeBigUInt64BE(BigInt(step));
  const h=createHmac('sha1',Buffer.from(bytes)).update(p).digest();
  return String((h.readUInt32BE(h[h.length-1]&15)&0x7fffffff)%1000000).padStart(6,'0');
 }
 try{
+ await mkdir('demo-evidence',{recursive:true});
  const mobile=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
  const page=await mobile.newPage(),errors=[];
  page.on('pageerror',e=>errors.push(e.message));const outgoing=[];
@@ -71,6 +73,11 @@ try{
  await page.getByLabel('Write a reply to the reporter').fill('Synthetic browser reply only');
  await page.getByRole('button',{name:'Send reply to reporter',exact:true}).click();
  await page.getByText('Synthetic browser reply only',{exact:true}).waitFor();
+ await page.locator('#locale').click();
+ await page.getByRole('heading',{name:'Fictional Liwa cleanup',exact:true}).waitFor();
+ await page.locator('.detail').screenshot({path:'demo-evidence/02-staff-reply.png',animations:'disabled'});
+ await page.locator('#locale').click();
+ await page.getByRole('heading',{name:'Fictional Liwa cleanup',exact:true}).waitFor();
  await track.locator('[name=reference]').fill(ref);await track.locator('[name=code]').fill(code);
  await track.locator('#tracking button[type=submit]').click();
  await track.locator('#case').getByText('Synthetic browser reply only',{exact:true}).waitFor();
@@ -79,9 +86,28 @@ try{
  await page.goto(origin+'/track');
  await page.locator('#mine').getByText('Synthetic browser reply only',{exact:true}).waitFor();
  await page.reload();await page.locator('#mine').getByText('Synthetic browser reply only',{exact:true}).waitFor();
+ await page.locator('#mine article').first().screenshot({path:'demo-evidence/03-guest-return-reply.png',animations:'disabled'});
  await page.locator('#forget-mine').click();
  await page.locator('#mine').getByText(/لا توجد بلاغات محفوظة/).waitFor();
  await page.reload();await page.locator('#mine').getByText(/لا توجد بلاغات محفوظة/).waitFor();
+
+ const owner=(await fixture.query("SELECT id,email,totp_secret,last_step FROM admin_staff WHERE role='owner' AND status='active'")).rows[0];
+ assert.equal(owner.email,'demo-verified-owner@example.test');
+ const ownerSecret=unsealTotpSecret(owner.totp_secret,process.env.BALGH_ADMIN_KEY,owner.id);
+ const last=Number(owner.last_step);
+ const nowStep=()=>Math.floor(Date.now()/30000);
+ if(last+1>nowStep()+1)await new Promise(r=>setTimeout(r,Math.max(100,(last)*30000-Date.now()+180)));
+ const otp=verificationCode(ownerSecret,Math.max(nowStep(),last+1));
+ await desktop.locator('[name=username]').fill(owner.email);
+ await desktop.locator('[name=password]').fill('New password for fictional owner only 2026!');
+ await desktop.locator('[name=code]').fill(otp);
+ await desktop.getByRole('button',{name:'دخول آمن',exact:true}).click();
+ await desktop.getByRole('heading',{name:'نظرة عامة',exact:true}).waitFor();
+ await desktop.screenshot({path:'demo-evidence/01-owner-dashboard.png',animations:'disabled'});
+ await desktop.locator('#nav').getByRole('button',{name:'الفريق والصلاحيات',exact:true}).click();
+ await desktop.getByRole('heading',{name:'الفريق والصلاحيات',exact:true}).waitFor();
+ await desktop.getByText('الصلاحيات المستقلة',{exact:true}).first().waitFor();
+ await desktop.locator('#view').screenshot({path:'demo-evidence/04-staff-permissions.png',animations:'disabled'});
  assert.deepEqual(errors,[]);assert.deepEqual(outgoing,[]);
  console.log('Chromium: mobile and desktop, Arabic/English layout, guest intake and receipt, staff email + TOTP login, scoped report and reporter reply, and sign-out passed.');
 }finally{await browser.close();await app.close();await fixture.end();}

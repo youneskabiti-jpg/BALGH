@@ -48,7 +48,7 @@ test('isolated HTTP authorization, public tracking and administrative audit',{sk
  assert.equal(app.port||'5432',admin.port||'5432');
  const db=new Pool({connectionString:adminURL,max:2});
  const env={NODE_ENV:'test',BALGH_ADMIN_LOOPBACK:'1',BALGH_ADMIN_STAGING:'synthetic-only',
-  BALGH_ADMIN_KEY:issueToken(),BALGH_ADMIN_DATABASE_URL:appURL,PORT:'0'};
+  BALGH_ADMIN_KEY:process.env.BALGH_ADMIN_KEY||issueToken(),BALGH_ADMIN_DATABASE_URL:appURL,PORT:'0'};
  let svc;
  const users={};
  try{
