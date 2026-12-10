@@ -87,17 +87,8 @@ try {
  await form.locator('[name=locationConsent]').check();
  await form.locator('#gps').click();
  await page.waitForFunction(()=>document.activeElement?.id==='reportAreaManual');
- const picker=form.locator('#location-map-report');
- await picker.locator('summary').click();
- await picker.locator('[data-map-surface]').tap();
- await picker.locator('[data-map-confirm=report]').click();
- assert.match(await form.locator('#gpsStatus').innerText(),/Approximate map point attached privately/);
+ assert.equal(await page.locator('.local-map').count(),0);
  await form.locator('[name=locationConsent]').uncheck();
- assert.match(await form.locator('#gpsStatus').innerText(),/Location cleared/);
- await picker.getByRole('button',{name:'Liwa',exact:true}).click();
- await picker.locator('[data-map-confirm=report]').click();
- assert.match(await picker.locator('.map-status').innerText(),/Consent to private location storage first/);
-
  await form.locator('[name=areaManual]').fill('Diera');
  await form.locator('[name=category]').selectOption('water');
  await form.locator('[name=title]').fill('Fictional browser fixture');
@@ -119,6 +110,12 @@ try {
  await report.locator('[data-report-handoff]').click();
  await page.getByRole('heading',{name:'Dubai Electricity and Water Authority'}).waitFor();
  assert.equal(await page.getByRole('link',{name:'Call: 991'}).getAttribute('href'),'tel:991');
+ assert.equal(await page.locator('.local-map').count(),0);
+ await page.locator('[data-nearloc]').click();
+ await page.getByText(/Location is unavailable/).waitFor();
+ await page.locator('#nearAreaInput').fill('Deira');
+ await page.locator('#nearAreaForm button[type=submit]').click();
+ await page.getByRole('heading',{name:'Dubai Electricity and Water Authority'}).waitFor();
  await nav('report');
  await form.locator('[name=areaManual]').fill('ديرة');
  await form.locator('[name=category]').selectOption('water');

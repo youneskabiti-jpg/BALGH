@@ -74,7 +74,7 @@ function backInApp(){
  screenHistory.pop();go(previous,true);
 }
 function go(p,returning=false){if(!Object.hasOwn(pageNames,p))return;tileReset();
- if(!returning&&page!==p){screenHistory.push(page);if(screenHistory.length>30)screenHistory.shift();}geoAttempt++;reportLoc=null;mapDraft.report=null;if(p!=='near')mapDraft.near=null;page=p;render();window.scrollTo(0,0);$('#app').focus({preventScroll:true});void load(p);}
+ if(!returning&&page!==p){screenHistory.push(page);if(screenHistory.length>30)screenHistory.shift();}geoAttempt++;reportLoc=null;page=p;render();window.scrollTo(0,0);$('#app').focus({preventScroll:true});void load(p);}
 function guide(k){
  const v=data[k]||data.water;
  return '<div class="card guidance"><span class="tag">'+T('إرشاد مبني على قواعد، ليس تشخيصًا آليًا','Rule-based guidance, not AI diagnosis')+'</span><h3>'+esc(tr(v.name))+'</h3><p><strong>'+T('ما الذي نريد حمايته؟','What are we protecting?')+'</strong> '+esc(tr(v.threat))+'</p><p>'+esc(tr(v.solution))+'</p><div class="row">'+(k==='other'?'':btn(T('ابحث عن جهة','Find a suitable service'),'data-near="'+esc(k)+'"','outline'))+href(portal,'TAMM ↗')+'</div></div>';
@@ -114,7 +114,7 @@ function saveTileOrder(next,message,focusKey){
  catch{message+=T(' لن يُحفظ الترتيب بعد إغلاق الصفحة.',' The order will not be saved after closing this page.');}
  tileNotice=message;
  render();
- if(focusKey)$('[data-pin-tile="'+focusKey+'"]')?.focus({preventScroll:true});
+ if(focusKey)$('[data-pin-tile="'+focusKey+'"]')?.focus();
 }
 function tileReset(){
  if(tileGesture){
@@ -223,7 +223,7 @@ function report(){
  '<p class="small">'+T('يكفي اسم الحي أو المنطقة، مثل ديرة أو ليوا. تقدر تذكر معلمًا عامًا قريبًا في خانة الوصف. لا تكتب عنوان منزل أو إحداثيات.','You can mention a nearby public landmark in the description. Do not enter a home address or coordinates.')+'</p>'+
  text(T('الوصف','Description'),'description','required maxlength="1500"',reportDraft.description)+'<p class="muted">'+T('أضف صورة قبل المعالجة. صورة بعد المعالجة اختيارية، ويمكنك إضافتها لاحقًا من بلاغاتي.','Add a photo before resolution. An after photo is optional and can be added later from My reports.')+'</p><div class="report-photo-pair">'+photoFields('before',true,true)+photoFields('after',false,true)+'</div>'+
  '<fieldset class="upload"><legend>'+T('الموقع الدقيق (اختياري)','Precise location (optional)')+'</legend>'+check('locationConsent',T('أوافق على حفظ الموقع الدقيق بشكل خاص مع هذا البلاغ.','I consent to privately storing precise location with this report.'))+
- '<div class="row">'+btn(T('استخدم موقعي الآن','Use my location now'),'id="gps" disabled','outline')+'<output id="gpsStatus" aria-live="polite">'+T('لم يُضف موقع. اسم المنطقة يكفي.','No location attached. Area alone is enough.')+'</output></div>'+mapPicker('report')+'</fieldset>'+
+ '<div class="row">'+btn(T('استخدم موقعي الآن','Use my location now'),'id="gps" disabled','outline')+'<output id="gpsStatus" aria-live="polite">'+T('لم يُضف موقع. اسم المنطقة يكفي.','No location attached. Area alone is enough.')+'</output></div>'+'</fieldset>'+
  '<div class="subform">'+btn(T('تحقّق من بلاغاتي المشابهة','Check my similar reports'),'data-own-similar="1"','outline')+
  '<div id="ownSimilar" aria-live="polite"></div></div>'+
  check('reviewConsent',T('أشارك هذا البلاغ وصوره مع مراجع BALGH للتجربة. لن يُشارك الموقع الدقيق.','Share this report and its photos with a BALGH demo reviewer. Precise location is not shared.'))+'<button type="submit">'+T('احفظ البلاغ التجريبي','Save demo report')+'</button></form><aside id="guidance">'+guide(selected)+'</aside></div>';
@@ -336,7 +336,7 @@ function near(){
  select(T('نوع المشكلة','Issue type'),'category',options(audiences[audience].cats.map(k=>[k,tr(data[k].name)]),selected),'nearCat')+
  '<p class="muted">'+T('المسافة اختيارية وتُحسب على خط مستقيم داخل جهازك فقط. لا نرسل موقعك للدليل ولا نعرضه.','Distance is optional, straight-line, and calculated only on your device. The directory does not send or display your location.')+'</p><div class="row">'+btn(T('حدّد موقعي','Use my location'),'data-nearloc="1"','outline')+(nearLoc?btn(T('امسح موقعي','Clear location'),'data-clearloc="1"','outline'):'')+'</div>'+
  '<form id="nearAreaForm" class="subform">'+input(T('أو اكتب المدينة أو المنطقة','Or enter a city or area'),'nearArea','required maxlength="80" id="nearAreaInput" autocomplete="off"',nearArea)+
- '<button type="submit">'+T('ابحث بالمنطقة','Search by area')+'</button>'+(nearArea?btn(T('امسح البحث','Clear area search'),'data-clear-area="1"','outline'):'')+'</form>'+mapPicker('near')+
+ '<button type="submit">'+T('ابحث بالمنطقة','Search by area')+'</button>'+(nearArea?btn(T('امسح البحث','Clear area search'),'data-clear-area="1"','outline'):'')+'</form>'+
  (nearArea?notice(localMatch?T('المطابقات للاسم تظهر أولًا، ثم بقية دليل الظفرة.','Name matches are listed first, followed by the rest of the Al Dhafra directory.'):T('ما وجدنا جهة محلية مؤكدة لهذا الاسم والفئة. النتائج أدناه من دليل الظفرة وليست جهات قريبة منك بالضرورة.','No verified local match for this area and category. The results below are from the Al Dhafra directory and may not be near you.')):'')+
  (nearError?notice(nearError):'')+'</div>'+
  (directoryChecked?'<p class="small">'+T('آخر تدقيق للمصادر: ','Source audit: ')+esc(directoryChecked)+'</p>':'')+
@@ -415,73 +415,6 @@ function render(){
  $('#footer').innerHTML='<span>'+T('BALGH · مشروع مستقل · لا ارتباط حكومي رسمي','BALGH · Independent project · No official government integration')+'</span><button type="button" id="install" class="outline small">'+T('تثبيت التطبيق','Install app')+'</button>';
  updateInstall();
 }
-// Approximate local map; no network requests or browser location permission.
-// Coast/outline: Natural Earth 1:50m public domain; place labels: GeoNames.
-const mapBounds={w:51.45,e:54.55,n:24.62,s:22.84};
-const mapPlaces=[['Sila','السلع',24.07,51.76],['Ruwais','الرويس',24.10,52.74],['Mirfa','المرفأ',24.10,53.49],['Ghayathi','غياثي',23.87,52.81],['Madinat Zayed','مدينة زايد',23.64,53.74],['Liwa','ليوا',23.14,53.79]];
-const coastPath="M969.6,-208.5L982.7,-192.0L984.6,-80.6L987.6,-72.6L980.6,-71.5L972.7,-63.0L963.6,-49.9L950.9,-43.1L940.9,-35.5L931.3,-26.0L922.8,-24.0L911.7,-36.0L904.1,-48.3L905.9,-51.0L911.3,-51.9L913.3,-58.2L910.1,-67.4L902.6,-70.8L893.2,-71.1L884.1,-67.0L874.6,-58.9L869.1,-50.2L868.3,-32.6L870.8,-12.9L870.8,-3.3L865.5,8.6L863.6,26.2L867.4,39.7L870.8,47.8L871.1,54.6L862.2,76.3L869.9,80.4L895.7,81.9L903.3,96.5L908.4,106.6L907.0,112.6L888.8,117.0L865.8,121.9L849.3,120.5L819.6,127.1L803.7,137.3L808.4,143.7L813.9,148.6L816.3,162.0L811.7,181.1L803.3,199.6L792.8,222.7L780.6,249.3L764.0,289.2L750.0,320.6L748.4,343.2L748.8,358.0L747.2,387.5L733.9,403.7L730.9,404.2L715.0,402.2L709.6,401.6L694.5,399.7L671.0,396.8L640.4,393.0L604.3,388.6L564.0,383.6L520.9,378.3L476.4,372.8L431.9,367.3L388.8,362.0L348.5,357.0L312.4,352.5L281.9,348.8L258.3,345.8L243.2,344.0L237.8,343.3L221.0,341.2L211.9,330.3L200.9,317.0L189.9,303.8L178.9,290.5L167.9,277.3L156.9,264.0L145.9,250.8L134.9,237.5L123.9,224.3L112.9,211.1L101.9,197.8L90.9,184.5L79.9,171.3L68.9,158.1L57.9,144.8L46.9,131.6L35.9,118.3L28.5,109.4L24.4,99.4L23.7,73.2L23.7,67.5L31.1,56.9L34.6,64.5L42.9,74.7L57.0,72.2L63.5,73.9L68.3,110.3L78.6,123.2L91.2,128.4L133.7,131.2L160.2,126.4L212.3,102.6L239.6,94.1L315.3,95.6L375.9,105.5L470.4,111.3L488.7,109.8L539.6,90.8L570.9,74.0L589.4,69.1L601.7,52.9L609.8,31.8L616.9,18.0L626.1,11.4L634.8,-0.3L641.8,-19.3L659.4,-38.5L729.6,-85.3L770.7,-124.7L774.3,-137.5L796.7,-156.6L814.6,-177.6L898.2,-237.4L915.0,-262.1L924.9,-289.8L926.1,-291.8L933.3,-292.9L943.5,-288.7L944.5,-268.0L940.8,-248.5L940.4,-227.7L938.9,-216.5L946.7,-207.3L959.9,-203.3L965.7,-203.8L969.6,-208.5ZM966.4,-124.5L967.6,-133.2L965.5,-137.7L956.9,-138.3L953.3,-130.8L952.1,-120.0L958.0,-119.1L966.4,-124.5ZM376.4,73.1L361.7,74.2L348.2,66.6L376.5,56.3L384.2,51.7L392.5,42.3L399.1,50.3L391.8,63.1L386.5,68.6L376.4,73.1ZM233.4,67.0L230.0,68.5L226.4,57.6L226.7,54.1L235.9,49.2L241.5,58.1L233.4,67.0ZM495.6,89.6L495.6,96.4L475.3,94.4L469.8,98.0L453.2,96.0L436.9,91.1L447.9,82.8L476.8,73.0L488.7,81.9L495.6,89.6ZM603.1,35.8L601.3,39.8L595.7,39.4L581.5,35.8L577.0,30.1L585.8,23.3L589.7,23.0L595.3,30.1L603.1,35.8Z";
-const mapPoint=(x,y)=>({lat:+(mapBounds.n-Math.min(1,Math.max(0,y))*(mapBounds.n-mapBounds.s)).toFixed(2),lon:+(mapBounds.w+Math.min(1,Math.max(0,x))*(mapBounds.e-mapBounds.w)).toFixed(2)});
-const mapXY=({lat,lon})=>[(lon-mapBounds.w)/(mapBounds.e-mapBounds.w)*620,(mapBounds.n-lat)/(mapBounds.n-mapBounds.s)*360];
-const mapDraft={report:null,near:null};
-function mapPicker(key){
- const labels=mapPlaces.map(([en,ar,lat,lon])=>{const [x,y]=mapXY({lat,lon});return '<circle cx="'+x+'" cy="'+y+'" r="4" fill="#1a5041"/><text x="'+x+'" y="'+(y-9)+'" text-anchor="middle" fill="#16352c" font-size="20" font-weight="700">'+esc(T(ar,en))+'</text>';}).join('');
- const point=mapDraft[key],xy=point?mapXY(point):[0,0];
- return '<details class="local-map" id="location-map-'+key+'"><summary>'+T('اختيار نقطة على خريطة الظفرة','Pick a point on the Al Dhafra map')+'</summary>'+
- '<p class="small" id="map-help-'+key+'">'+T('اضغط على الخريطة أو اختر بلدة ثم أكد. استخدم الأسهم عند التنقل بلوحة المفاتيح. الخريطة تقريبية ولا تعرض الشوارع.','Tap the map or choose a town, then confirm. Use arrow keys when navigating by keyboard. This approximate map does not show streets.')+'</p>'+
- '<button type="button" class="local-map-surface" data-map-surface="'+key+'" aria-label="'+T('اختر نقطة على خريطة الظفرة','Choose a point on the Al Dhafra map')+'" aria-describedby="map-help-'+key+'">'+
- '<svg viewBox="0 0 620 360" preserveAspectRatio="none" width="620" height="360" aria-hidden="true"><rect width="620" height="360" fill="#cde6eb"/><path d="'+coastPath+'" fill="#eee4c9" stroke="#8a8572" stroke-width="1.5"/>'+labels+
- '<circle class="map-pin" cx="'+xy[0]+'" cy="'+xy[1]+'" r="'+(point?10:0)+'" fill="#a64721" stroke="white" stroke-width="3"/></svg></button>'+
- '<div class="row local-map-towns">'+mapPlaces.map(([en,ar],i)=>btn(T(ar,en),'data-map-town="'+i+'" data-map-key="'+key+'"','outline')).join('')+'</div>'+
- '<p class="small">'+T('الخريطة: Natural Earth. معالم تقريبية: GeoNames.','Map: Natural Earth. Approximate places: GeoNames.')+'</p>'+
- '<output class="map-status" aria-live="polite">'+(point?T('تم اختيار نقطة تقريبية. أكد لاستخدامها.','Approximate point selected. Confirm to use it.'):'')+'</output>'+
- '<div class="row">'+btn(key==='report'?T('أرفق هذه النقطة بالبلاغ','Attach this point to the report'):T('ابحث حول هذه النقطة','Search near this point'),'data-map-confirm="'+key+'"','outline')+'</div></details>';
-}
-function mapPreview(key,point){
- mapDraft[key]=point;
- const panel=$('#location-map-'+key);if(!panel)return;
- const pin=panel.querySelector('.map-pin'),[x,y]=mapXY(point);
- pin.setAttribute('cx',x);pin.setAttribute('cy',y);pin.setAttribute('r',10);
- panel.querySelector('.map-status').textContent=T('تم اختيار نقطة تقريبية. أكد لاستخدامها.','Approximate point selected. Confirm to use it.');
-}
-function mapAction(e,b,d){
- const key=d.mapSurface||d.mapKey||d.mapConfirm;
- if(!['report','near'].includes(key)||page!==key)return false;
- if(d.mapSurface){
-  const r=b.querySelector('svg').getBoundingClientRect();
-  if(e.detail!==0&&r.width>0&&r.height>0)mapPreview(key,mapPoint((e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height));
-  else if(!mapDraft[key])mapPreview(key,mapPoint(.5,.5));
- }else if(d.mapKey){
-  const place=mapPlaces[Number(d.mapTown)];
-  if(place)mapPreview(key,{lat:place[2],lon:place[3]});
- }else{
-  const p=mapDraft[key],status=$('#location-map-'+key)?.querySelector('.map-status');
-  if(!p){if(status)status.textContent=T('اختر نقطة أولًا.','Choose a point first.');return true;}
-  if(key==='report'){
-   const consent=$('#reportForm')?.elements.locationConsent;
-   if(!consent?.checked){
-    if(status)status.textContent=T('وافق أولًا على حفظ الموقع الخاص، أو اكتفِ باسم المنطقة.','Consent to private location storage first, or use the area name only.');
-    consent?.focus();return true;
-   }
-   geoAttempt++;reportLoc=p;
-   const out=$('#ownSimilar');if(out)out.textContent='';
-   const area=$('#reportAreaManual'), town=mapPlaces.find(row=>row[2]===p.lat&&row[3]===p.lon);
-   if(area&&!area.value.trim()&&town)area.value=T(town[1],town[0]);
-   const gps=$('#gps');if(gps)gps.disabled=false;
-   geostate(T('أُرفقت نقطة تقريبية من الخريطة بشكل خاص.','Approximate map point attached privately.'));
-   if(status)status.textContent=T('تُحفظ النقطة فقط عند حفظ البلاغ.','The point is saved only when you save the report.');
-  }else{
-   geoAttempt++;nearLoc=p;const town=mapPlaces.find(row=>row[2]===p.lat&&row[3]===p.lon);nearArea=town?T(town[1],town[0]):'';nearError=T('البحث حسب نقطة تقريبية على الخريطة.','Searching from an approximate map point.');
-   render();$('#location-map-near')?.querySelector('summary')?.focus();
-  }
- }
- return true;
-}
-document.addEventListener('keydown',e=>{
- const key=e.target?.dataset?.mapSurface,delta={ArrowLeft:[-.015,0],ArrowRight:[.015,0],ArrowUp:[0,-.025],ArrowDown:[0,.025]}[e.key];
- if(!['report','near'].includes(key)||page!==key||!delta)return;
- e.preventDefault();const [x,y]=mapXY(mapDraft[key]||mapPoint(.5,.5));mapPreview(key,mapPoint(x/620+delta[0],y/360+delta[1]));
-});
-
 function geo(){
  if(!window.isSecureContext||!navigator.geolocation)return Promise.reject(Error('unavailable'));
  return new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(p=>resolve({lat:p.coords.latitude,lon:p.coords.longitude}),reject,{maximumAge:60000,timeout:11000,enableHighAccuracy:false}));
@@ -539,7 +472,7 @@ document.addEventListener('change',e=>{
  if(el.id==='nearCat'){selected=Object.hasOwn(data,el.value)?el.value:'water';render();$('#nearCat')?.focus();}
  if(f?.id==='reportForm'&&el.name==='locationConsent'){
   geoAttempt++;$('#gps').disabled=!el.checked;
-  if(!el.checked){reportLoc=null;mapDraft.report=null;const panel=$('#location-map-report');panel?.querySelector('.map-pin')?.setAttribute('r',0);const ms=panel?.querySelector('.map-status');if(ms)ms.textContent='';geostate(T('تم مسح الموقع.','Location cleared.'));}
+  if(!el.checked){reportLoc=null;geostate(T('تم مسح الموقع.','Location cleared.'));}
  }
  if(el.type==='file'&&f&&/^(before|after)(Camera|Upload)$/.test(el.name)&&el.files?.[0]){
   const prefix=el.name.startsWith('before')?'before':'after';
@@ -574,7 +507,6 @@ document.addEventListener('click',async e=>{
   return saveTileOrder(moveTile(tileOrder,d.pinTile,0),T('تم تثبيت البطاقة في الأعلى.','Card pinned at the top.'),d.pinTile);
  }
  if(d.resetTiles&&page==='home')return saveTileOrder(defaultTileOrder,T('رجع الترتيب الأصلي.','Original card order restored.'),defaultTileOrder[0]);
- if(mapAction(e,b,d))return;
  if(d.reportHandoff){
   const r=records.find(x=>x.kind==='report'&&x.id===d.reportHandoff);
   const p=r?.payload||r;
@@ -621,7 +553,7 @@ document.addEventListener('click',async e=>{
  if(d.near&&Object.hasOwn(data,d.near)){selected=d.near;audience='all';return go('near');}
  if(d.audience&&Object.hasOwn(audiences,d.audience)){audience=d.audience;if(!audiences[audience].cats.includes(selected))selected=audiences[audience].cats[0];render();$('[data-audience="'+audience+'"]')?.focus();return;}
  if(d.clearArea){nearArea='';render();$('#nearAreaInput')?.focus();return;}
- if(d.clearloc){geoAttempt++;nearLoc=null;mapDraft.near=null;nearError='';render();return;}
+ if(d.clearloc){geoAttempt++;nearLoc=null;nearError='';render();return;}
  if(d.deleteReport){
   const id=d.deleteReport;
   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)||page!=='track'||!records.some(r=>r.id===id&&r.kind==='report'))return;
