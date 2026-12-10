@@ -171,11 +171,17 @@ function countPanels(values){return node('div',{className:'tiles'},['total','ope
   node('div',{className:'stat'},Number.isSafeInteger(values?.[k])&&values[k]>=0?values[k]:'—'),
  ])));}
 async function dashboard(){
- const u=person();let counts;
- if(has('viewReports'))counts=(await api('/statistics')).counts;
+ const u=person();let counts,followups=[];
+ if(has('viewReports')){
+  const [stats,due]=await Promise.all([api('/statistics'),api('/followups')]);
+  counts=stats.counts;followups=asList(due.followups);
+ }
  return node('div',{className:'stack'},title(T('نظرة عامة','Dashboard'),T('أدر البلاغات ضمن صلاحياتك فقط.','Manage reports within your authorized scope.')),
  panel([h2(T('مرحبًا، ','Welcome, ')+(u.name||u.username||'')),p(roleLabel(u.role)),p(T('البلاغات والصور والمواقع ليست عامة.','Reports, photos, and locations are not public.'),'muted'),
- row(...sections.filter(([id,,ok])=>ok()&&['reports','map','notifications'].includes(id)).map(([id,label])=>button(local(label),()=>void choose(id))),node('a',{href:'/track'},T('متابعة بلاغ للجمهور','Public report tracking')))]),counts?countPanels(counts):null);
+ row(...sections.filter(([id,,ok])=>ok()&&['reports','map','notifications'].includes(id)).map(([id,label])=>button(local(label),()=>void choose(id))),node('a',{href:'/track'},T('متابعة بلاغ للجمهور','Public report tracking')))]),counts?countPanels(counts):null,
+ has('viewReports')?panel([h2(T('هل رجعت المشكلة؟','Did the issue return?')),
+ p(T('البلاغات المغلقة التي حان موعد مراجعتها بعد ٧ أيام.','Closed reports due for a seven-day review.'),'muted'),
+ followups.length?list(followups,r=>[node('strong',{},r.title),p([node('bdi',{},r.reference),' · ',time(r.dueAt)],'muted'),button(T('راجع البلاغ','Review report'),async()=>{section='reports';await showReport(uid(r.id));})]):p(T('لا توجد مراجعات مستحقة الآن.','No reviews are due yet.'),'muted')]):null);
 }
 async function stats(){
  const {counts}=await api('/statistics');
@@ -229,6 +235,12 @@ function detail(r,fallbackStaff){
  return panel(node('div',{className:'detail stack'},
   node('header',{},node('h2',{id:'detailHeading',tabindex:'-1'},phrase(r.title,T('تفاصيل البلاغ','Report details'))),p(node('bdi',{},r.reference||id),'muted'),badge(r.status),
    p([r.area||'—',' · ',r.category||'—',' · ',time(r.updatedAt)],'muted')),
+  r.followupAt?d(T('هل رجعت المشكلة؟','Did the issue return?'),[
+   p([T('موعد المراجعة: ','Review due: '),time(r.followupAt)]),
+   r.canRecordRecurrence?actionForm(f=>submitReportAction(id,{action:'recur',prevention:String(f.get('prevention')).trim()}),
+    p(T('إذا عادت المشكلة، سجّل خطوة وقائية وأعد فتح البلاغ نفسه. الملاحظة داخلية.','If the issue returned, record a preventive step and reopen this same report. The note stays private.'),'muted'),
+    textarea(T('الخطوة الوقائية','Preventive step'),'prevention'),submit(T('رجعت المشكلة: أعد فتح البلاغ','Issue returned: reopen report'))):null,
+  ]):null,
   r.description?d(T('الوصف','Description'),p(r.description)):null,
   has('viewExactGps')&&gps?d(T('الموقع الدقيق الخاص','Private exact location'),p(node('bdi',{dir:'ltr'},gps.lat.toFixed(6)+', '+gps.lon.toFixed(6)))):null,
   has('viewPhotos')?d(T('الصور المسموح بها','Authorized photos'),list(asList(r.photos),x=>{const u=photoUrl(x.url,id);return [
