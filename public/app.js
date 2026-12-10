@@ -12,7 +12,7 @@ try{if(localStorage.getItem('balgh-lang')==='en')lang='en';}catch{}
 let page='home',selected='water',audience='all',records=[],community=[],metrics={},session={},cases=[],directory=[],directoryChecked='',dirStatus='',nearLoc=null,nearError='',nearArea='';
 let pointLoc=null,pointConsent=false,pointError='',pointDraft={};
 let wasteLoc=null,wasteArea='',wasteDraft='',wasteError='',wasteType='plastic';
-let fieldDraft=null,reportLoc=null,geoAttempt=0,loadCount=0,toastTimer,reportDraft={},afterDraft=new Map();
+let fieldDraft=null,reportLoc=null,geoAttempt=0,geoPending='',loadCount=0,toastTimer,reportDraft={},afterDraft=new Map();
 const T=(ar,en)=>lang==='ar'?ar:en,$=s=>document.querySelector(s),A=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const tr=a=>Array.isArray(a)?a[lang==='ar'?0:1]:typeof a==='object'&&a?(a[lang]||a.en||a.ar||''):String(a||'');
@@ -98,7 +98,7 @@ function backInApp(){
  screenHistory.pop();go(previous,true);
 }
 function go(p,returning=false){if(!Object.hasOwn(pageNames,p))return;tileReset();if(p!=='home'){tileSwapMode=false;firstSwapKey=null;}if(p!=='waste')wasteLoc=null;if(p!=='point'){pointLoc=null;pointConsent=false;}
- if(!returning&&page!==p){screenHistory.push(page);if(screenHistory.length>30)screenHistory.shift();}geoAttempt++;reportLoc=null;page=p;render();window.scrollTo(0,0);$('#app').focus({preventScroll:true});void load(p);}
+ if(!returning&&page!==p){screenHistory.push(page);if(screenHistory.length>30)screenHistory.shift();}geoAttempt++;geoPending='';reportLoc=null;page=p;render();window.scrollTo(0,0);$('#app').focus({preventScroll:true});void load(p);}
 function guide(k){
  const v=data[k]||data.water;
  return '<div class="card guidance"><span class="tag">'+T('إرشاد مبني على قواعد، ليس تشخيصًا آليًا','Rule-based guidance, not AI diagnosis')+'</span><h3>'+esc(tr(v.name))+'</h3><p><strong>'+T('ما الذي نريد حمايته؟','What are we protecting?')+'</strong> '+esc(tr(v.threat))+'</p><p>'+esc(tr(v.solution))+'</p><p class="small">'+T('صف المشكلة لا الأشخاص. لا تذكر أسماءً أو لوحات أو عناوين خاصة، ولا تواجه أحدًا.','Describe the issue, not people. Do not include names, plates or private addresses, and do not confront anyone.')+'</p><div class="row">'+(k==='other'?'':btn(T('ابحث عن جهة','Find a suitable service'),'data-near="'+esc(k)+'"','outline'))+href(portal,'TAMM ↗')+'</div></div>';
@@ -428,8 +428,8 @@ function pointView(){
  return section('BALGH',T('مشاركة موقع نفايات في طريقك','Share a litter location on your route'),T('حدد الموقع من مكان آمن. لا تستخدم الهاتف وأنت تقود.','Set the location from a safe spot. Do not use your phone while driving.'))+
  '<form class="panel" id="sharePointForm">'+sharePointMap(pointLoc)+
  check('pointConsent',T('أوافق على استخدام GPS وحفظ الموقع مع هذا البلاغ التجريبي الخاص.','I agree to use GPS and save the location with this private demo report.'),false,pointConsent)+
- '<div class="row">'+btn(T('حدّد الموقع بـ GPS','Set location with GPS'),'data-point-gps="1"'+(pointConsent?'':' disabled'))+'</div>'+
- '<p id="pointGPSStatus" class="small" role="status">'+esc(pointError||(pointLoc?T('تم تحديد النقطة. راجعها قبل الحفظ.','Point found. Check it before saving.'):T('حدد الموقع أولًا.','Set the location first.')))+'</p>'+
+ '<div class="row">'+btn(pointConsent?T('حدّد الموقع بـ GPS','Set location with GPS'):T('وافق وحدّد موقعي','Allow and set my location'),'data-point-gps="1"'+(geoPending==='point'?' disabled':''))+'</div>'+
+ '<p id="pointGPSStatus" class="small" role="status">'+esc((geoPending==='point'?pointError||locationProgress():pointError)||(pointLoc?T('تم تحديد النقطة. راجعها قبل الحفظ.','Point found. Check it before saving.'):T('حدد الموقع أولًا.','Set the location first.')))+'</p>'+
  input(T('العنوان أو أقرب معلم عام (اختياري)','Address or nearest public landmark (optional)'),'pointAddress','maxlength="80" autocomplete="off"',pointDraft.address)+
  text(T('الملاحظات (اختياري)','Notes (optional)'),'pointNote','maxlength="500"',pointDraft.note)+
  '<p class="small">'+T('لا يُعرض الموقع للعامة ولا يُرسل تلقائيًا إلى جهة رسمية.','The location is not public or automatically sent to an authority.')+'</p>'+
@@ -437,17 +437,17 @@ function pointView(){
  '<div class="row">'+btn(T('بلّغ بدون GPS','Report without GPS'),'data-point-regular="1"','outline')+'</div></form>';
 }
 function wasteFinder(){
- const results=wasteMatches(directory,wasteType,wasteLoc,wasteArea);
+ const hasArea=Boolean(wasteLoc||wasteArea),results=hasArea?wasteMatches(directory,wasteType,wasteLoc,wasteArea).slice(0,3):[];
  const dubai= Boolean(wasteArea&&['Dubai','دبي','Deira','ديرة','Diera'].some(x=>areaFold(x)===areaFold(wasteArea)));
  const showContacts=!results.length&&(Boolean(wasteLoc)||dubai||Boolean(wasteArea));
  const dubaiHelp=showContacts?'<div class="panel waste-fallback"><strong>'+T('خدمات بلدية دبي','Dubai Municipality services')+'</strong><p>'+T('إذا كنت في دبي، اسأل عن خدمة الجمع أو نقطة تستقبل نوع المخلفات. مراكز التدوير ليست للنفايات المختلطة.','If you are in Dubai, ask about collection or a point that accepts your material. Recycling sites are not for mixed waste.')+'</p><div class="row">'+href('tel:800900',T('اتصل ببلدية دبي: 800900','Call Dubai Municipality: 800900'))+href('https://www.dm.gov.ae/contact/service-centers/',T('دليل مراكز التدوير','Recycling centre directory'))+'</div></div>':'';
  return section('03 · BALGH',T('أقرب نقطة نفايات','Nearest waste point'),T('اختر نوع المخلفات. استخدم GPS إن أردت، أو اكتب المنطقة اختياريًا. لا نعرض إلا النقاط المتحقق منها.','Choose the material. Use GPS or optionally type an area. We only show points from our verified directory.'))+
  '<div class="panel waste-finder-controls">'+select(T('نوع المخلفات','Waste material'),'wasteType',options(Object.entries(wasteTypes).map(([k,v])=>[k,tr(v)]),wasteType),'wasteType')+
- '<div class="row">'+btn(T('استخدم موقعي','Use my location'),'data-waste-gps="1"','outline')+(wasteLoc?btn(T('امسح موقعي','Clear my location'),'data-waste-clear="1"','outline'):'')+'</div>'+
+ '<div class="row">'+btn(T('استخدم موقعي','Use my location'),'data-waste-gps="1"'+(geoPending==='waste'?' disabled':''),'outline')+(wasteLoc?btn(T('امسح موقعي','Clear my location'),'data-waste-clear="1"','outline'):'')+'</div>'+
  '<form id="wasteAreaForm" class="subform">'+input(T('اكتب منطقتك (اختياري)','Type your area (optional)'),'wasteArea','maxlength="80" id="wasteAreaInput" autocomplete="off"',wasteDraft)+'<button type="submit">'+T('ابحث بالمنطقة','Search by area')+'</button></form>'+
- '<p class="small">'+T('الموقع يبقى في جهازك. المسافة، إن ظهرت، تُحسب على خط مستقيم.','Your location stays on this device. Distances are straight-line estimates.')+'</p><div id="wasteGPSStatus" role="status" aria-live="polite">'+(wasteError?notice(wasteError):'')+'</div>'+(dirStatus?notice(dirStatus):'')+'</div>'+
+ '<p class="small">'+T('الموقع يبقى في جهازك. المسافة، إن ظهرت، تُحسب على خط مستقيم.','Your location stays on this device. Distances are straight-line estimates.')+'</p><div id="wasteGPSStatus" role="status" aria-live="polite">'+(wasteError?notice(wasteError):geoPending==='waste'?notice(locationProgress()):'')+'</div>'+(dirStatus?notice(dirStatus):'')+'</div>'+
  (results.length?'<div class="grid">'+results.map(({site,km},index)=>'<article class="card waste-result"><p class="small">'+(km===null?T('نقطة موثّقة؛ المسافة غير محسوبة','Verified point; distance not calculated'):T(index===0?'الأقرب في دليلنا: ':'المسافة: ',index===0?'Nearest in our directory: ':'Distance: ')+num(km)+' '+T('كم تقريبًا','km approx.'))+'</p><h2>'+esc(tr(site.name))+'</h2><p>'+(site.id==='rz'?T('نقطة لاستقبال العبوات البلاستيكية الفارغة في محطة الحافلات. تأكد من التشغيل قبل الذهاب.','Empty plastic bottle drop-off at the bus station. Check availability before travelling.'):esc(tr(site.note)))+'</p><div class="row">'+(site.directions?href(site.directions,T('الاتجاهات','Directions')):'')+'</div></article>').join('')+'</div>':
- notice(!directoryChecked&&!dirStatus?T('جارٍ تحميل الدليل…','Loading the directory…'):wasteLoc?T('GPS اشتغل، لكن لا توجد نقطة موثّقة قريبة تستقبل هذا النوع في دليلنا.','GPS succeeded, but our directory has no verified nearby point for this material.'):T('ما وجدنا نقطة استقبال موثّقة تطابق هذا النوع والمنطقة. تحقق من الخدمة الرسمية قبل الذهاب.','No verified drop-off matches this material and area. Check with the official service before travelling.')))+dubaiHelp+
+ notice(!hasArea?T('حدّد موقعك أو اكتب منطقتك لتظهر أقرب النقاط المناسبة.','Set your location or enter an area to see the nearest suitable points.'):!directoryChecked&&!dirStatus?T('جارٍ تحميل الدليل…','Loading the directory…'):wasteLoc?T('GPS اشتغل، لكن لا توجد نقطة موثّقة قريبة تستقبل هذا النوع في دليلنا.','GPS succeeded, but our directory has no verified nearby point for this material.'):T('ما وجدنا نقطة استقبال موثّقة تطابق هذا النوع والمنطقة. تحقق من الخدمة الرسمية قبل الذهاب.','No verified drop-off matches this material and area. Check with the official service before travelling.')))+dubaiHelp+
  '<div class="panel waste-home"><div><strong>'+T('ساعد في تطوير بلّغ','Help improve BALGH')+'</strong><p class="small">'+T('شفت مخلفات في طريقك؟ سجّل مكانها من مكان آمن. موقع البحث لا يُضاف إلى البلاغ تلقائيًا.','Saw litter on your route? Report its location from a safe spot. Your search location is not automatically attached.')+'</p></div>'+btn(T('شارك موقع نفايات في طريقك','Report litter on your route'),'data-waste-report="1"','outline')+'</div>'+
   '<div class="panel waste-fallback"><strong>'+T('للاستلام أو الاستفسار في الظفرة','Collection or help in Al Dhafra')+'</strong><p>'+T('الأثاث ومخلفات الحدائق: استفسر عن خدمة الجمع. للبطاريات أو المواد المجهولة، اطلب توجيه الجهة المختصة ولا تضعها في حاويات التدوير العادية.','For furniture or garden waste, ask about collection. For batteries or unknown materials, ask the official service; do not put them in ordinary recycling bins.')+'</p><div class="row">'+href(portal,T('افتح تمّ','Open TAMM'))+href('https://www.tadweer.ae/media/al-dhafra-mobilisation-awareness-campaign-tajmeee-waste-collection',T('المصدر: خدمة الجمع في الظفرة','Source: Al Dhafra waste collection'))+'</div></div>';
 }
@@ -574,16 +574,44 @@ function render(){
  $('#footer').innerHTML='<span>'+T('BALGH · مشروع مستقل · لا ارتباط حكومي رسمي','BALGH · Independent project · No official government integration')+'</span><div class="footer-install"><button type="button" id="install" class="outline small">'+T('تثبيت التطبيق','Install app')+'</button><bdi class="footer-credit" dir="ltr">Powered by KBT</bdi><a class="footer-photo-credit" href="/photo-credits.html">'+T('حقوق الصور','Photo credits')+'</a></div>';
  updateInstall();
 }
-function geo(options={maximumAge:60000,timeout:11000,enableHighAccuracy:false}){
- if(!window.isSecureContext||!navigator.geolocation)return Promise.reject(Error('unavailable'));
- return new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(({coords})=>{
-  const point={lat:coords.latitude,lon:coords.longitude};if(Number.isFinite(point.lat)&&Number.isFinite(point.lon)&&Math.abs(point.lat)<=90&&Math.abs(point.lon)<=180)resolve(point);
-  else reject(Error('unavailable'));
- },reject,options));
+function geo(options={maximumAge:0,timeout:11000,enableHighAccuracy:false}){
+ if(!window.isSecureContext||!navigator.geolocation)return Promise.reject({code:'unsupported'});
+ return new Promise((resolve,reject)=>{
+  let done=false;
+  const timer=setTimeout(()=>finish(reject,{code:3}),options.timeout+2500);
+  function finish(fn,value){if(done)return;done=true;clearTimeout(timer);fn(value);}
+  try{
+   navigator.geolocation.getCurrentPosition(({coords})=>{
+    const point={lat:coords.latitude,lon:coords.longitude};
+    if(Number.isFinite(coords.accuracy)&&coords.accuracy>=0)point.accuracy=coords.accuracy;
+    if(Number.isFinite(point.lat)&&Number.isFinite(point.lon)&&Math.abs(point.lat)<=90&&Math.abs(point.lon)<=180)finish(resolve,point);
+    else finish(reject,{code:2});
+   },e=>finish(reject,e),options);
+  }catch(e){finish(reject,e);}
+ });
 }
-async function getWasteLocation(isCurrent){
- try{return await geo({maximumAge:120000,timeout:8500,enableHighAccuracy:false});}
- catch(error){if(!isCurrent()||![2,3].includes(error?.code))throw error;return geo({maximumAge:0,timeout:13000,enableHighAccuracy:true});}
+function locationProgress(){return T('جارٍ انتظار إذن الموقع وتحديده…','Waiting for permission and location…');}
+function locationFailure(error){
+ if(error?.code===1)return T('إذن الموقع مرفوض. على الآيفون افتح الإعدادات ← الخصوصية والأمان ← خدمات الموقع، واسمح للمتصفح. إذا فتحت من داخل تطبيق، جرّب Safari مباشرة.','Location permission denied. On iPhone: Settings → Privacy & Security → Location Services, then allow the browser. If using an in-app browser, open BALGH directly in Safari.');
+ if(error?.code==='unsupported')return T('المتصفح هنا لا يتيح GPS. افتح الرابط مباشرة في Safari أو Chrome، أو اكتب منطقتك.','GPS is not available here. Open BALGH directly in Safari or Chrome, or type your area.');
+ return T('تعذّر تحديد موقعك الآن. حاول في مكان مفتوح أو أدخل المنطقة يدويًا.','Location unavailable. Try again from an open area or enter your area manually.');
+}
+function geoAccuracy(location){
+ if(!Number.isFinite(location?.accuracy))return '';
+ const metres=Math.round(location.accuracy);
+ return metres>350?T(' التحديد تقريبي (±',' Approximate fix (±')+num(metres)+T(' م). شغّل «الموقع الدقيق» إن أمكن.',' m). Turn on Precise Location if available.'):T(' الدقة نحو ±',' Accuracy about ±')+num(metres)+T(' م.',' m.');
+}
+async function fixLocation(current,progress=()=>{},precise=false){
+ let best=null;
+ try{
+  best=await geo({maximumAge:0,timeout:8500,enableHighAccuracy:false});
+  if(!precise||!Number.isFinite(best.accuracy)||best.accuracy<=350||!current())return best;
+ }catch(error){if(!current()||![2,3].includes(error?.code))throw error;}
+ progress(T('نجرب التحديد بدقة أعلى…','Trying a more accurate location fix…'));
+ try{
+  const fresh=await geo({maximumAge:0,timeout:13000,enableHighAccuracy:true});
+  return best&&Number.isFinite(fresh.accuracy)&&fresh.accuracy>best.accuracy?best:fresh;
+ }catch(error){if(best&&current()&&error?.code!==1)return best;throw error;}
 }
 function syncReport(){
  const f=$('#reportForm');if(!f)return;
@@ -689,7 +717,7 @@ document.addEventListener('change',e=>{
   $('#guidance').innerHTML=guide(selected);
  }
  if(el.id==='reportAreaSelect'&&el.value==='Other')$('#reportAreaManual')?.focus();
- if(f?.id==='sharePointForm'&&el.name==='pointConsent'){pointConsent=el.checked;geoAttempt++;if(!pointConsent)pointLoc=null;pointError='';render();return;}
+ if(f?.id==='sharePointForm'&&el.name==='pointConsent'){pointConsent=el.checked;geoAttempt++;geoPending='';if(!pointConsent)pointLoc=null;pointError='';render();return;}
  if(el.id==='wasteType'&&page==='waste'&&Object.hasOwn(wasteTypes,el.value)){wasteType=el.value;render();$('#wasteType')?.focus();}
  if(el.id==='nearCat'){selected=Object.hasOwn(data,el.value)?el.value:'water';render();$('#nearCat')?.focus();}
  if(f?.id==='reportForm'&&el.name==='locationConsent'){
@@ -728,30 +756,35 @@ document.addEventListener('click',async e=>{
   pointLoc=null;pointConsent=false;pointError='';pointDraft={};return go('point');
  }
  if(d.pointRegular&&page==='point'){selected='roads';return go('report');}
- if(d.pointGps&&page==='point'&&pointConsent){
-  const token=++geoAttempt;b.disabled=true;
-  const status=$('#pointGPSStatus');if(status)status.textContent=T('جارٍ طلب GPS…','Waiting for GPS…');
-  try{const location=await geo();if(page==='point'&&token===geoAttempt&&pointConsent){pointLoc=location;pointError='';}}
-  catch{if(page==='point'&&token===geoAttempt)pointError=T('تعذّر GPS. جرّب Safari مع إذن الموقع، أو بلّغ بدون GPS.','GPS unavailable. Try Safari with location permission, or report without GPS.');}
-  if(page==='point'&&token===geoAttempt)render();return;
+ if(d.pointGps&&page==='point'&&geoPending!=='point'){
+  if(!pointConsent){
+   if(!window.confirm(T('تسمح لبلّغ باستخدام GPS وحفظ النقطة فقط عندما تضغط حفظ؟','Allow BALGH to use GPS and save the point only when you press Save?')))return;
+   pointConsent=true;const agree=$('#sharePointForm [name=pointConsent]');if(agree)agree.checked=true;
+  }
+  const token=++geoAttempt,current=()=>page==='point'&&token===geoAttempt&&pointConsent;
+  pointLoc=null;pointError=locationProgress();geoPending='point';b.disabled=true;
+  const progress=message=>{if(!current())return;pointError=message;const status=$('#pointGPSStatus');if(status)status.textContent=message;};
+  progress(pointError);
+  try{const location=await fixLocation(current,progress,true);if(current()){
+   pointLoc=location;pointError=T('تم تحديد النقطة. راجعها قبل الحفظ.','Point found. Check it before saving.')+geoAccuracy(location);
+  }}
+  catch(error){if(current())pointError=locationFailure(error);}
+  if(current()){geoPending='';render();}return;
  }
  if(d.wasteClear&&page==='waste'){
-  geoAttempt++;wasteLoc=null;wasteError='';render();return;
+  geoAttempt++;geoPending='';wasteLoc=null;wasteError='';render();return;
  }
- if(d.wasteGps&&page==='waste'){
+ if(d.wasteGps&&page==='waste'&&geoPending!=='waste'){
   const token=++geoAttempt,current=()=>page==='waste'&&token===geoAttempt;
   const area=$('#wasteAreaInput');if(area)wasteDraft=area.value;
-  b.disabled=true;
-  const status=$('#wasteGPSStatus');if(status)status.textContent=T('جارٍ تحديد موقعك…','Finding your location…');
-  try{const point=await getWasteLocation(current);if(current()){
-   wasteLoc=point;wasteArea='';wasteDraft='';wasteError=T('تم تحديد موقعك بـGPS. يبقى في جهازك لهذا البحث فقط.','GPS location found. It stays on your device for this search only.');
+  wasteLoc=null;wasteError=locationProgress();geoPending='waste';b.disabled=true;
+  const progress=message=>{if(!current())return;wasteError=message;const status=$('#wasteGPSStatus');if(status)status.textContent=message;};
+  progress(wasteError);
+  try{const point=await fixLocation(current,progress);if(current()){
+   wasteLoc=point;wasteArea='';wasteDraft='';wasteError=T('تم تحديد موقعك بـGPS. يبقى في جهازك لهذا البحث فقط.','GPS location found. It stays on your device for this search only.')+geoAccuracy(point);
   }}
-  catch(error){if(current()){
-   wasteLoc=null;wasteError=error?.code===1?
-    T('إذن الموقع غير متاح. يمكنك البحث بدون GPS أو فتح بلّغ في Safari والسماح بالموقع.','Location permission is unavailable. Search without GPS, or open BALGH in Safari and allow location.'):
-    T('تعذّر تحديد موقعك الآن. يمكنك كتابة المنطقة أو البحث بدونها.','Location unavailable. Type your area instead, or search without it.');
-  }}
-  if(current()){render();if(!wasteLoc)$('#wasteAreaInput')?.focus();}
+  catch(error){if(current())wasteError=locationFailure(error);}
+  if(current()){geoPending='';render();if(!wasteLoc)$('#wasteAreaInput')?.focus();}
   return;
  }
  if(d.toggleTileSwap&&page==='home'){
@@ -881,14 +914,14 @@ document.addEventListener('click',async e=>{
  if(b.id==='install')return install();
  if(d.nearloc){
   const token=++geoAttempt;b.disabled=true;
-  try{const p=await geo();if(page==='near'&&token===geoAttempt){nearLoc=p;nearArea='';nearError=T('تم تحديد الموقع لهذا البحث فقط.','Location found for this search only.');}}
+  try{const p=await fixLocation(()=>page==='near'&&token===geoAttempt);if(page==='near'&&token===geoAttempt){nearLoc=p;nearArea='';nearError=T('تم تحديد الموقع لهذا البحث فقط.','Location found for this search only.');}}
   catch{if(page==='near'&&token===geoAttempt)nearError=T('تعذّر تحديد الموقع. اكتب اسم المنطقة بدلًا منه، أو افتح بلّغ في Safari أو Chrome واسمح بالموقع.','Location is unavailable. Type the area instead, or open BALGH in Safari or Chrome and allow location.');}
   if(page==='near'&&token===geoAttempt)render();return;
  }
  if(b.id==='gps'){
   const f=b.form;if(!f?.elements.locationConsent.checked)return;
   const token=++geoAttempt;b.disabled=true;geostate(T('جارٍ انتظار إذن الموقع…','Waiting for location permission…'));
-  try{const p=await geo();if(page==='report'&&token===geoAttempt&&f.elements.locationConsent.checked){reportLoc=p;const out=$('#ownSimilar');if(out)out.textContent='';geostate(T('أُرفق الموقع بشكل خاص.','Location attached privately.'));}}
+  try{const p=await fixLocation(()=>page==='report'&&token===geoAttempt&&f.elements.locationConsent.checked,geostate,true);if(page==='report'&&token===geoAttempt&&f.elements.locationConsent.checked){reportLoc=p;const out=$('#ownSimilar');if(out)out.textContent='';geostate(T('أُرفق الموقع بشكل خاص.','Location attached privately.'));}}
   catch{if(page==='report'&&token===geoAttempt){geostate(T('تعذّر تحديد الموقع. اكتب المنطقة في الخانة اليدوية أو افتح الرابط في Safari أو Chrome واسمح بالموقع.','Location is unavailable. Enter the area manually, or open the link in Safari or Chrome and allow location.'));$('#reportAreaManual')?.focus();}}
   if(page==='report'&&f.elements.locationConsent.checked)b.disabled=false;return;
  }
@@ -928,7 +961,7 @@ document.addEventListener('submit',async e=>{
  }
  if(form.id==='wasteAreaForm'){
   e.preventDefault();if(page!=='waste')return;
-  wasteArea=String(new FormData(form).get('wasteArea')||'').trim().slice(0,80);wasteDraft=wasteArea;wasteLoc=null;wasteError='';geoAttempt++;
+  wasteArea=String(new FormData(form).get('wasteArea')||'').trim().slice(0,80);wasteDraft=wasteArea;wasteLoc=null;wasteError='';geoAttempt++;geoPending='';
   render();$('#wasteAreaInput')?.focus();return;
  }
  if(form.id==='nearAreaForm'){

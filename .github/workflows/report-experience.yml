@@ -1,7 +1,7 @@
-name: BALGH measurement tools verification
+name: BALGH GPS reliability verification
 on:
   push:
-    branches: [measurement-tools-beta]
+    branches: [gps-reliability-beta]
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,5 +18,7 @@ jobs:
       - run: npm test
       - run: node tests/field-share.mjs && node tests/report-controls.mjs && node tests/report-experience.mjs
       - run: npm install --no-save --package-lock=false --ignore-scripts playwright@1.56.1
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps chromium webkit
       - run: node tests/report-browser.mjs
+
+      - run: node tests/gps-webkit.mjs

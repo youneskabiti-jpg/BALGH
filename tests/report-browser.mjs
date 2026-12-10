@@ -34,25 +34,36 @@ try {
 
 
  assert.equal(await page.locator('.waste-home [data-open-waste] svg[aria-hidden=true]').count(),1);
+
  await page.locator('.waste-home [data-open-waste]').click();
- await page.locator('.waste-result').filter({hasText:'مدينة زايد'}).getByRole('heading').waitFor();
+ assert.equal(await page.locator('.waste-result').count(),0);
+ await page.getByText(/حدّد موقعك أو اكتب منطقتك/).waitFor();
  assert.equal(await page.locator('#wasteAreaInput').evaluate(el=>el.required),false);
+ await page.locator('#wasteAreaInput').fill('Madinat Zayed');
+ await page.locator('[data-waste-gps]').click();
+ await page.waitForFunction(()=>document.activeElement?.id==='wasteAreaInput');
+ assert.match(await page.locator('#wasteGPSStatus').innerText(),/إذن الموقع مرفوض/);
+ assert.equal(await page.locator('#wasteAreaInput').inputValue(),'Madinat Zayed');
+ await page.locator('#wasteAreaForm button[type=submit]').click();
+ assert.equal(await page.locator('.waste-result').count(),1);
  assert.equal(await page.locator('.waste-result').filter({hasText:'مدينة زايد'}).locator('a').count(),1);
  const direct=await page.locator('.waste-result').filter({hasText:'مدينة زايد'}).locator('a[href*="google.com/maps"]').getAttribute('href');
  assert.ok(direct.includes('destination=')&&!direct.includes('origin='));
- await page.locator('[data-waste-gps]').click();
- await page.waitForFunction(()=>document.activeElement?.id==='wasteAreaInput');
- await page.locator('#wasteAreaInput').fill('Madinat Zayed');
- await page.locator('#wasteAreaForm button[type=submit]').click();
- assert.equal(await page.locator('.waste-result').count(),1);
  await page.locator('#wasteType').selectOption('bulky');
  assert.equal(await page.locator('.waste-result').count(),0);
  await page.locator('.waste-fallback a[href*="tamm"]').waitFor();
  await page.locator('#wasteType').selectOption('plastic');
- await page.evaluate(()=>Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition:ok=>ok({coords:{latitude:23.66,longitude:53.71}})}}));
+ await page.evaluate(()=>{
+  window.gpsAttempts=[];
+  Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition:(ok,fail,options)=>{
+   window.gpsAttempts.push(options.enableHighAccuracy);
+   setTimeout(()=>options.enableHighAccuracy?ok({coords:{latitude:23.66,longitude:53.71,accuracy:20}}):fail({code:3}),40);
+  }}});
+ });
  await page.locator('[data-waste-gps]').click();
  await page.locator('.waste-result h2').waitFor();
  assert.match(await page.locator('.waste-result').innerText(),/الأقرب في دليلنا/);
+ assert.deepEqual(await page.evaluate(()=>window.gpsAttempts),[false,true]);
  await page.locator('#wasteType').selectOption('mixed');
  await page.locator('#wasteAreaInput').fill('Dubai');
  await page.locator('#wasteAreaForm button[type=submit]').click();
@@ -77,7 +88,10 @@ try {
  assert.equal(await point.locator('[name=pointAddress]').evaluate(el=>el.required),false);
  assert.equal(await point.locator('[name=pointNote]').evaluate(el=>el.required),false);
  await page.evaluate(()=>Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition:ok=>ok({coords:{latitude:25.20,longitude:55.27}})}}));
- await point.locator('[name=pointConsent]').check();
+ page.once('dialog',d=>d.dismiss());
+ await point.locator('[data-point-gps]').click();
+ assert.ok(await point.locator('button[type=submit]').isDisabled());
+ page.once('dialog',d=>d.accept());
  await point.locator('[data-point-gps]').click();
  await point.locator('.share-point-map[data-coverage=uae] .gps-preview-dot').waitFor();
  assert.equal(await point.locator('.share-point-map a').count(),0);
