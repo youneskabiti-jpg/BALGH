@@ -256,3 +256,17 @@ test('public ideas strip coordinate pairs and external location links',async t=>
  const output=JSON.stringify(await stranger('/api/community'));
  for(const token of ['24.1234','53.6543','maps.example.test','٢٣٫١٢٣٤','٥٤٫٣٤٥٦'])assert.ok(!output.includes(token));
 });
+
+test('blank regular report gets a neutral label without assigning a guessed location or category',async t=>{
+ const base=await running(t),owner=client(base),visitor=client(base);
+ const saved=await owner('/api/records','POST',{kind:'report'},201);
+ const row=(await owner('/api/records')).find(x=>x.id===saved.id).payload;
+ assert.equal(row.title,'Environmental report');
+ assert.equal(row.category,'unspecified');
+ assert.equal(row.description,'');
+ assert.equal(row.area,'Other');
+ assert.equal(row.before,undefined);
+ assert.equal(row.location,undefined);
+ assert.deepEqual(await visitor('/api/records'),[]);
+ await owner('/api/records','POST',{kind:'idea',category:'unspecified'},400);
+});

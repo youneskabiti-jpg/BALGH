@@ -7,7 +7,7 @@ import {openStore} from './lib/database.mjs';
 import {cleanPhoto} from './lib/photo.mjs';
 
 const root=dirname(fileURLToPath(import.meta.url));
-const categories=['water','coast','farm','wildlife','camp','roads','supply','other'];
+const categories=['water','coast','farm','wildlife','camp','roads','supply','other','unspecified'];
 const caseStates=new Set(['open','in_review','resolved','rejected']);
 const kinds=new Set(['report','idea','water']);
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png','.webp':'image/webp','.jpg':'image/jpeg'};
@@ -133,9 +133,11 @@ async function pointsFor(db,owner){
  return Number(p.n)*10;
 }
 function recordPayload(a){
- if(!kinds.has(a.kind)||!categories.includes(a.category)||!str(a.title,120))fail(400,'Invalid record.');
- if(a.category==='other'&&(a.kind!=='report'||!str(a.manualType,80)))fail(400,'A custom issue type is required.');
- const p={title:str(a.title,120),description:str(a.description,1500),category:a.category,area:str(a.area,80),status:'open',demo:true,evidence:'self_reported'};
+ const category=a.kind==='report'&&!a.category?'unspecified':a.category;
+ const title=str(a.title,120)||(a.kind==='report'?'Environmental report':'');
+ if(!kinds.has(a.kind)||!categories.includes(category)||!title||(category==='unspecified'&&a.kind!=='report'))fail(400,'Invalid record.');
+ if(category==='other'&&(a.kind!=='report'||!str(a.manualType,80)))fail(400,'A custom issue type is required.');
+ const p={title,description:str(a.description,1500),category,area:str(a.area,80)||(a.kind==='report'?'Other':''),status:'open',demo:true,evidence:'self_reported'};
  if(a.pointOnly===true){
   if(a.kind!=='report'||a.category!=='roads'||a.before||a.after)fail(400,'Invalid location-only report.');
   p.pointOnly=true;

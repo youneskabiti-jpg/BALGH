@@ -175,7 +175,7 @@ try {
  assert.match(await form.locator('#report-demo-note').innerText(),/does not send the report to an authority/);
  await form.locator('#cat').selectOption('other');
  await page.waitForFunction(()=>document.activeElement?.id==='reportManualType');
- assert.equal(await form.locator('#reportManualType').getAttribute('required'),'');
+ assert.equal(await form.locator('#reportManualType').evaluate(el=>el.required),false);
  await form.locator('#reportManualType').fill('Unexpected environmental issue');
  await form.locator('#reportAreaSelect').selectOption('Other');
  await page.waitForFunction(()=>document.activeElement?.id==='reportAreaManual');
@@ -301,6 +301,17 @@ try {
  assert.equal(waterResponse.request().postDataJSON().baseline,100);
  assert.equal(waterResponse.request().postDataJSON().current,80);
  await page.getByRole('heading',{name:'Synthetic cubic-metre trial'}).waitFor();
+ await nav('report');
+ assert.equal(await form.locator('#cat').inputValue(),'unspecified');
+ assert.equal(await form.locator('#reportAreaSelect').inputValue(),'Other');
+ assert.equal(await form.locator('[name=title]').evaluate(el=>el.required),false);
+ assert.equal(await form.locator('[name=description]').evaluate(el=>el.required),false);
+ const blankSave=page.waitForResponse(r=>r.request().method()==='POST'&&r.url()===home+'/api/records');
+ await form.locator('button[type=submit]').click();
+ const blankResponse=await blankSave;assert.equal(blankResponse.status(),201);
+ assert.equal(blankResponse.request().postDataJSON().category,'unspecified');
+ assert.equal(blankResponse.request().postDataJSON().location,undefined);
+ await page.locator('.report-card').getByRole('heading',{name:'Environmental report'}).waitFor();
  assert.deepEqual(errors,[]);
  console.log('390px Chromium: long-press swap, keyboard swap, intermediate cards unchanged, visitor isolation, saved order and report regression passed');
 } finally {

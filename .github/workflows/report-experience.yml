@@ -1,7 +1,7 @@
-name: BALGH installation QR verification
+name: BALGH optional reports verification
 on:
   push:
-    branches: [install-qr-beta]
+    branches: [quick-optional-beta]
   workflow_dispatch:
 permissions:
   contents: read
