@@ -3,6 +3,7 @@ import {mkdtemp, mkdir, readFile, writeFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname,join,resolve} from 'node:path';
 import {createHash} from 'node:crypto';
+import {build} from 'esbuild';
 const revision='9463a9c508a344c837ffefe9d724f3827bf2dc79';
 const endpoint='https://huggingface.co/onnx-community/TinyCLIP-ViT-8M-16-Text-3M-YFCC15M-ONNX/resolve/'+revision+'/';
 const prefix=resolve('public/vision-v1'),model=join(prefix,'models','balgh-tinyclip'),temp=await mkdtemp(join(tmpdir(),'balgh-vision-'));
@@ -20,11 +21,12 @@ try {
  }
  const pack=JSON.parse(execFileSync('npm',['pack','@huggingface/transformers@3.8.1','--ignore-scripts','--pack-destination',temp,'--json'],{encoding:'utf8',maxBuffer:2_000_000}))[0];
  const tar=join(temp,pack.filename);
- for(const file of runtime){
+ for(const file of runtime.filter(file=>file!=='transformers.web.min.js')){
   const bytes=execFileSync('tar',['-xOf',tar,'package/dist/'+file],{maxBuffer:32_000_000});
   if(bytes.length<100)throw Error('Invalid runtime '+file);
   await writeFile(join(prefix,file),bytes);
  }
+ await build({entryPoints:[resolve('node_modules/@huggingface/transformers/dist/transformers.web.min.js')],outfile:join(prefix,'transformers.web.min.js'),bundle:true,platform:'browser',format:'esm',minify:true,logLevel:'warning'});
  const total=(await Promise.all([...runtime.map(x=>join(prefix,x)),...hf.map(x=>join(model,x))].map(async x=>(await readFile(x)).length))).reduce((sum,n)=>sum+n,0);
  console.log('Verified TinyCLIP and browser runtime assets, total bytes: '+total);
 }finally{await rm(temp,{recursive:true,force:true});}
