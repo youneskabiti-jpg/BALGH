@@ -1,0 +1,242 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createHmac,randomUUID} from 'node:crypto';
+import {Pool} from 'pg';
+import {startAdmin} from './admin-server.mjs';
+import {PERMISSIONS,digestToken,hashPassword,issueToken,makeTotpSecret,sealTotpSecret} from './admin-access.mjs';
+
+const appURL=process.env.BALGH_ADMIN_DATABASE_URL;
+const adminURL=process.env.BALGH_ADMIN_TEST_OWNER_URL;
+const skip=!appURL&&!adminURL?'Explicit isolated PostgreSQL integration URLs not supplied':false;
+const pw='A generated synthetic access test only, 2026!';
+const photo='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
+const lat=23.11,lon=53.79;
+function codeAt(secret,step=Math.floor(Date.now()/30000)){
+ const abc='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';const bytes=[];let value=0,n=0;
+ for(const ch of secret){value=(value<<5)|abc.indexOf(ch);n+=5;if(n>=8){n-=8;bytes.push((value>>>n)&255);}}
+ const b=Buffer.alloc(8);b.writeBigUInt64BE(BigInt(step));
+ const mac=createHmac('sha1',Buffer.from(bytes)).update(b).digest();
+ return String((mac.readUInt32BE(mac[mac.length-1]&15)&0x7fffffff)%1000000).padStart(6,'0');
+}
+function guardURL(v,owner){
+ assert.ok(v,'Supply both isolated connection URLs, or neither.');
+ const parsed=new URL(v);
+ assert.ok(['postgres:','postgresql:'].includes(parsed.protocol));
+ assert.ok(['localhost','127.0.0.1','[::1]'].includes(parsed.hostname),'CI must use loopback test PostgreSQL, never a remote database.');
+ assert.equal(parsed.pathname,'/balgh_admin_staging');
+ assert.equal(decodeURIComponent(parsed.username),owner?'postgres':'balgh_admin_runtime');
+ assert.ok(!parsed.search&&!parsed.hash);
+ return parsed;
+}
+function status(r,...expected){
+ assert.ok(expected.includes(r.status),JSON.stringify({path:r.path,wanted:expected,got:r.status,response:r.body?.error??r.body?.message}));
+ return r.body;
+}
+function withoutKeys(obj,keys){
+ if(Array.isArray(obj)){for(const x of obj)withoutKeys(x,keys);return;}
+ if(!obj||typeof obj!=='object')return;
+ for(const [k,v] of Object.entries(obj)){
+  assert.ok(!keys.includes(k.toLowerCase()),'unexpected confidential field: '+k);
+  withoutKeys(v,keys);
+ }
+}
+function containsDeep(obj,content){return JSON.stringify(obj).includes(content);}
+
+test('isolated HTTP authorization, public tracking and administrative audit',{skip,timeout:90000},async()=>{
+ const app=guardURL(appURL,false),admin=guardURL(adminURL,true);
+ assert.equal(app.hostname,admin.hostname);
+ assert.equal(app.port||'5432',admin.port||'5432');
+ const db=new Pool({connectionString:adminURL,max:2});
+ const env={NODE_ENV:'test',BALGH_ADMIN_LOOPBACK:'1',BALGH_ADMIN_STAGING:'synthetic-only',
+  BALGH_ADMIN_KEY:issueToken(),BALGH_ADMIN_DATABASE_URL:appURL,PORT:'0'};
+ let svc;
+ const users={};
+ try{
+  // Never seed an arbitrary or already populated database, even when an environment variable is set.
+  const dbCheck=(await db.query('SELECT current_database() db, current_user usr')).rows[0];
+  assert.deepEqual(dbCheck,{db:'balgh_admin_staging',usr:'postgres'});
+  assert.equal(Number((await db.query('SELECT count(*) n FROM admin_reports')).rows[0].n),0);
+  assert.equal(Number((await db.query('SELECT count(*) n FROM admin_staff')).rows[0].n),0);
+  const ownerId=randomUUID(),ownerToken=issueToken();
+  await db.query("INSERT INTO admin_staff(id,username,name,role,permissions) VALUES($1,'demo-owner','Synthetic Owner','owner',$2)",[ownerId,PERMISSIONS]);
+  await db.query('INSERT INTO admin_invites(digest,staff_id,expires_at) VALUES($1,$2,$3)',[digestToken(ownerToken),ownerId,Math.floor(Date.now()/1000)+1800]);
+  svc=await startAdmin(env);
+  const origin='http://127.0.0.1:'+svc.server.address().port;
+  const adminPath='/api/admin';
+  async function request(client,path,{data,originHeader=origin,csrf=true}={}){
+   const headers={};
+   if(client?.cookie)headers.cookie=client.cookie;
+   if(data!==undefined){
+    headers['content-type']='application/json';
+    if(originHeader!==null)headers.origin=originHeader;
+    if(csrf&&client?.csrf)headers['x-balgh-csrf']=client.csrf;
+   }
+   const r=await fetch(origin+path,{method:data===undefined?'GET':'POST',headers,
+    ...(data===undefined?{}:{body:JSON.stringify(data)}),redirect:'manual'});
+   const content=r.headers.get('content-type')??'';
+   const response={path,status:r.status,body:content.includes('application/json')?await r.json():
+    content.startsWith('image/')?new Uint8Array(await r.arrayBuffer()):await r.text(),headers:r.headers};
+   const cookies=r.headers.getSetCookie().filter(x=>x.startsWith('balgh_admin_test='));
+   if(client&&cookies[0])client.cookie=cookies[0].split(';',1)[0];
+   if(client&&response.body?.csrf)client.csrf=response.body.csrf;
+   return response;
+  }
+  const post=(c,p,data,opts={})=>request(c,p,{data,...opts});
+  const get=(c,p)=>request(c,p);
+  const owner={};
+  const candidate=await post(owner,adminPath+'/onboard/begin',{token:ownerToken});
+  const setup=status(candidate,200);
+  assert.equal(setup.username,'demo-owner');
+  assert.match(setup.secret,/^[A-Z2-7]{32}$/);
+  assert.match(setup.setupUri,/^otpauth:\/\/totp\//);
+  const onboardingStep=Math.floor(Date.now()/30000),used=codeAt(setup.secret,onboardingStep);
+  const opened=await post(owner,adminPath+'/onboard/finish',{token:ownerToken,password:pw,code:used});
+  assert.equal(status(opened,200,201).user.role,'owner');
+  assert.ok(opened.headers.getSetCookie().some(x=>/\bHttpOnly\b/i.test(x)&&/\bSameSite=Strict\b/i.test(x)));
+  assert.ok(owner.cookie);
+  status(await post({},adminPath+'/onboard/finish',{token:ownerToken,password:pw,code:used}),400,401,403,404,409,410);
+  status(await post({},adminPath+'/login',{username:'demo-owner',password:pw,code:used}),401,403);
+  assert.equal(status(await get(owner,adminPath+'/session'),200).user.role,'owner');
+  assert.ok(owner.csrf);
+  status(await get({},adminPath+'/reports'),401,403);
+  status(await get({},adminPath+'/audit'),401,403);
+
+  const fixture={demo:true,title:'Synthetic HTTP evidence fixture',description:'Safely invented for CI only',
+   area:'liwa',category:'roads',gps:{lat,lon},locationConsent:true,image:photo,photoConsent:true};
+  status(await post({},'/api/intake',fixture,{originHeader:'https://different.invalid'}),403);
+  const intake=status(await post({},'/api/intake',fixture),201);
+  assert.ok(intake.reference);
+  assert.match(intake.trackingCode,/^[A-Za-z0-9_-]{43}$/);
+  const tracking={reference:intake.reference,code:intake.trackingCode};
+  status(await post({},'/api/tracking',{...tracking,code:issueToken()}),401,403,404);
+  const publicBefore=status(await post({},'/api/tracking',tracking),200);
+  withoutKeys(publicBefore,['gps','lat','lon','location','tracking_digest','trackingcode','internal','before','assignedto']);
+  assert.ok(!containsDeep(publicBefore,photo));
+  const reports=status(await get(owner,adminPath+'/reports'),200).reports;
+  const ri=reports.find(r=>r.reference===intake.reference);
+  assert.ok(ri?.id);
+  const rp=adminPath+'/reports/'+ri.id;
+  const act=(c,action,body={},opts={})=>post(c,rp+'/actions',{action,...body},opts);
+  const detail=async c=>status(await get(c,rp),200).report;
+  const ownerReport=await detail(owner);
+  assert.deepEqual(ownerReport.gps,{lat,lon});
+  const pendingBefore=ownerReport.photos.find(x=>x.kind==='before');
+  assert.ok(pendingBefore?.id);
+  const file=rp+'/photos/'+pendingBefore.id;
+  const binary=await get(owner,file);
+  status(binary,200);
+  assert.match(binary.headers.get('content-type')??'',/^image\/png/i);
+  assert.match(binary.headers.get('cache-control')??'',/no-store/i);
+  status(await get({},file),401,403,404);
+  status(await post({},'/api/tracking/photos/'+pendingBefore.id,tracking),401,403,404);
+  status(await act(owner,'reply',{text:'Invalid csrf body'},{csrf:false}),403);
+
+  // Invite and activate a genuine scoped staff account through the public enrollment flow.
+  const invitePath=adminPath+'/staff/invites';
+  const scope={role:'staff',areas:['liwa'],categories:['roads'],permissions:['viewReports']};
+  const inv=status(await post(owner,invitePath,{...scope,name:'Synthetic View Only',username:'demo-view'}),200,201);
+  assert.match(inv.token,/^[A-Za-z0-9_-]{43}$/);
+  const helper={};
+  const hs=status(await post(helper,adminPath+'/onboard/begin',{token:inv.token}),200);
+  assert.equal(hs.username,'demo-view');
+  assert.equal(status(await post(helper,adminPath+'/onboard/finish',{token:inv.token,password:pw,code:codeAt(hs.secret)}),200,201).user.role,'staff');
+  const helperId=status(await get(helper,adminPath+'/session'),200).user.id;
+  assert.ok(helperId);
+  assert.equal(status(await get(helper,adminPath+'/reports'),200).reports.length,0);
+  status(await get(helper,rp),403,404);
+  status(await act(owner,'assign',{assigneeId:helperId}),200,201);
+  assert.equal(status(await get(helper,adminPath+'/reports'),200).reports.some(x=>x.id===ri.id),true);
+  const helperReport=await detail(helper);
+  assert.ok(!helperReport.gps);
+  assert.ok(!helperReport.photos?.length);
+  status(await get(helper,file),403,404);
+  for(const [action,body] of [
+   ['reply',{text:'must be forbidden'}],['comment',{text:'must be forbidden'}],
+   ['afterPhoto',{image:photo,share:true}],['assign',{assigneeId:ownerId}],['status',{status:'in_review'}],['close',{}]
+  ]) status(await act(helper,action,body),403,404);
+  status(await post(helper,invitePath,{...scope,name:'Denied',username:'must-not-enroll'}),403,404);
+  status(await post(helper,adminPath+'/staff/'+ownerId+'/access',{...scope,status:'active'}),403,404);
+  status(await get(helper,adminPath+'/audit'),403,404);
+
+  // Synthetic-only direct provisioning generates narrowly scoped sessions for independent permissions.
+  const hash=await hashPassword(pw);
+  async function fixtureUser(name,permission,qualifiers={}){
+   const id=randomUUID(), secret=makeTotpSecret(), granted=['viewReports',...permission], username='demo-'+name;
+   const access={role:'staff',areas:['liwa'],categories:['roads'],organization:null,...qualifiers};
+   await db.query("INSERT INTO admin_staff(id,username,name,role,status,permissions,areas,categories,organization_id,password_hash,totp_secret) VALUES($1,$2,$3,$4,'active',$5,$6,$7,$8,$9,$10)",
+    [id,username,'Synthetic '+name,access.role,granted,access.areas,access.categories,access.organization,hash,sealTotpSecret(secret,env.BALGH_ADMIN_KEY,id)]);
+   const u={id};
+   assert.equal(status(await post(u,adminPath+'/login',{username,password:pw,code:codeAt(secret)}),200).user.id,id);
+   return u;
+  }
+  const photosUser=users.photos=await fixtureUser('photos',['viewPhotos']);
+  status(await act(owner,'assign',{assigneeId:photosUser.id}),200,201);
+  assert.ok(!(await detail(photosUser)).gps);
+  status(await get(photosUser,file),200);
+  const gpsUser=users.gps=await fixtureUser('gps',['viewExactGps']);
+  status(await act(owner,'assign',{assigneeId:gpsUser.id}),200,201);
+  assert.deepEqual((await detail(gpsUser)).gps,{lat,lon});
+  status(await get(gpsUser,file),403,404);
+  const replyUser=users.reply=await fixtureUser('reply',['replyToReporter']);
+  status(await act(owner,'assign',{assigneeId:replyUser.id}),200,201);
+  const reply='Synthetic public reply OK';
+  status(await act(replyUser,'reply',{text:reply}),200,201);
+  status(await act(replyUser,'comment',{text:'not allowed'}),403,404);
+  const notesUser=users.notes=await fixtureUser('notes',['addInternalComments']);
+  status(await act(owner,'assign',{assigneeId:notesUser.id}),200,201);
+  const note='Synthetic private staff note';
+  status(await act(notesUser,'comment',{text:note}),200,201);
+  status(await act(notesUser,'reply',{text:'not allowed'}),403,404);
+  const uploader=users.uploader=await fixtureUser('uploader',['uploadAfterPhotos']);
+  status(await act(owner,'assign',{assigneeId:uploader.id}),200,201);
+  status(await get(uploader,file),403,404);
+  status(await act(uploader,'afterPhoto',{image:photo,share:false}),200,201);
+  status(await act(uploader,'afterPhoto',{image:photo,share:true}),200,201);
+  assert.equal((await detail(uploader)).photos?.length??0,0);
+  const ownerAfter=await detail(owner);
+  const shared=ownerAfter.photos.find(x=>x.kind==='after'&&x.shared===true),
+   hidden=ownerAfter.photos.find(x=>x.kind==='after'&&x.shared===false);
+  assert.ok(shared?.id&&hidden?.id);
+  const publicAfter=status(await post({},'/api/tracking',tracking),200);
+  withoutKeys(publicAfter,['gps','lat','lon','location','tracking_digest','trackingcode','internal','before','assignedto']);
+  assert.ok(containsDeep(publicAfter,reply));
+  assert.ok(!containsDeep(publicAfter,note));
+  assert.ok(!containsDeep(publicAfter,pendingBefore.id));
+  assert.ok(!containsDeep(publicAfter,hidden.id));
+  assert.ok(containsDeep(publicAfter,shared.id));
+  status(await post({},'/api/tracking/photos/'+shared.id,tracking),200);
+  for(const [id,credentials] of [[hidden.id,tracking],[shared.id,{...tracking,code:issueToken()}]])status(await post({},'/api/tracking/photos/'+id,credentials),401,403,404);
+
+  const assigner=await fixtureUser('assign',['assignReports']);
+  status(await act(owner,'assign',{assigneeId:assigner.id}),200,201);
+  const outsider=await fixtureUser('other-area',['viewPhotos'],{areas:['ruwais']});
+  status(await act(assigner,'assign',{assigneeId:outsider.id}),400,403,404,422);
+  status(await get(outsider,rp),403,404);
+  const statusUser=await fixtureUser('status',['changeReportStatus']);
+  status(await act(assigner,'assign',{assigneeId:statusUser.id}),200,201);
+  status(await get(assigner,rp),403,404);
+  status(await act(statusUser,'status',{status:'in_review'}),200,201);
+  status(await act(statusUser,'close'),403,404);
+  status(await act(statusUser,'status',{status:'resolved'}),200,201);
+  const closer=await fixtureUser('close',['closeReports']);
+  status(await act(owner,'assign',{assigneeId:closer.id}),200,201);
+  status(await act(closer,'status',{status:'open'}),403,404);
+  status(await act(closer,'close'),200,201);
+  assert.equal((await detail(owner)).status,'closed');
+  status(await act(owner,'reply',{text:'closed must not be mutable'}),400,403,409,422);
+
+  const accessPath=adminPath+'/staff/'+helperId+'/access';
+  status(await post(owner,accessPath,{status:'suspended',areas:['liwa'],categories:['roads'],permissions:['viewReports']}),200,201);
+  const disabled=await get(helper,adminPath+'/reports');status(disabled,401,403);
+  const events=status(await get(owner,adminPath+'/audit'),200).events;
+  assert.ok(Array.isArray(events)&&events.length>=12);
+  for(const secret of [ownerToken,setup.secret,inv.token,intake.trackingCode,photo,pw,note,reply]){
+   assert.ok(!containsDeep(events,secret),'audit leaks protected contents');
+  }
+  const counts=(await db.query('SELECT count(*) n FROM admin_photos')).rows[0];
+  assert.equal(Number(counts.n),3);
+ }finally{
+  if(svc)await svc.close();
+  await db.end();
+ }
+});
