@@ -163,9 +163,25 @@ try {
  const boxAfter=await form.locator('[data-photo-slot=after]').boundingBox();
  assert.ok(boxBefore.x>boxAfter.x,'Before belongs on the right');
  assert.ok(!(await form.locator('[name=afterPhotoConsent]').evaluate(e=>e.required)));
+ await page.evaluate(()=>{
+  window.qaCameraOpens=0;
+  const nativeClick=HTMLInputElement.prototype.click;
+  HTMLInputElement.prototype.click=function(){if(this.hasAttribute('capture')){window.qaCameraOpens++;return;}return nativeClick.call(this);};
+ });
+ page.once('dialog',d=>{assert.match(d.message(),/Do not photograph people/);return d.dismiss();});
+ await form.locator('[data-open-camera=before]').click();
+ assert.equal(await page.evaluate(()=>window.qaCameraOpens),0);
+ page.once('dialog',d=>d.accept());
+ await form.locator('[data-open-camera=before]').click();
+ assert.equal(await page.evaluate(()=>window.qaCameraOpens),1);
  await form.locator('[name=beforeUpload]').setInputFiles({
   name:'synthetic.png',mimeType:'image/png',buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64')
  });
+ await form.locator('[data-mask-cell="0"][data-mask-prefix=before]').click();
+ assert.equal(await form.locator('[data-mask-cell="0"][data-mask-prefix=before]').getAttribute('aria-pressed'),'true');
+ const sample=await form.locator('[data-photo-slot=before] canvas').evaluate(c=>Array.from(c.getContext('2d').getImageData(0,0,1,1).data));
+ assert.deepEqual(sample,[20,20,20,255]);
+ await form.locator('[data-confirm-photo=before]').click();
  await form.locator('[name=photoConsent]').check();
  const saving=page.waitForResponse(r=>r.request().method()==='POST'&&r.url()===home+'/api/records');
  await form.locator('button[type=submit]').click();
@@ -198,6 +214,22 @@ try {
  await report.locator('[data-delete-report]').click();
  assert.equal((await deleting).status(),200);
  await report.waitFor({state:'detached'});
+ await nav('report');
+ await form.locator('[name=title]').fill('Private text-only fixture');
+ await form.locator('[name=description]').fill('Synthetic description without photos.');
+ const textSaving=page.waitForResponse(r=>r.request().method()==='POST'&&r.url()===home+'/api/records');
+ await form.locator('button[type=submit]').click();
+ const savedText=await textSaving;
+ assert.equal(savedText.status(),201);assert.equal(savedText.request().postDataJSON().before,undefined);
+ assert.equal(savedText.request().postDataJSON().after,undefined);
+ const textCard=page.locator('.report-card').filter({hasText:'Private text-only fixture'});
+ await textCard.getByText('Add resolution evidence',{exact:true}).click();
+ const resolveForm=textCard.locator('form[data-resolve]');
+ await resolveForm.locator('[name=note]').fill('Resolved with a written note only.');
+ const resolving=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/resolve'));
+ await resolveForm.locator('button[type=submit]').click();
+ const resolved=await resolving;assert.equal(resolved.status(),200);assert.equal(resolved.request().postDataJSON().after,undefined);
+ await textCard.getByText('Resolved',{exact:true}).waitFor();
  await nav('report');
  await form.locator('[name=title]').fill('Unsaved refresh fixture');
  page.once('dialog',dialog=>dialog.dismiss());

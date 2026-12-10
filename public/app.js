@@ -1,6 +1,6 @@
 const data={
 water:{name:['تسرب المياه','Water leaks'],threat:['هدر المياه وتضرر التربة','Water loss and soil damage'],solution:['ابتعد عن المياه قرب الكهرباء. أبلغ المشغل؛ اطلب قياس التدفق وفحص الشبكة، ثم وثّق الإصلاح.','Stay away from water near electricity. Report to the operator; request flow measurement and pipe inspection, then document repair.'],agency:'taqa',priority:['مرتفعة','High']},
-coast:{name:['تلوث الساحل والقرم','Coastal and mangrove pollution'],threat:['الزيوت والنفايات تضر الموائل البحرية','Oil and waste threaten marine habitats'],solution:['لا تلمس الزيت أو المواد المجهولة. صوّر من مسافة آمنة وأبلغ المختصين؛ لا تدخل المحميات.','Do not touch oil or unknown substances. Photograph from a safe distance and notify specialists; do not enter protected areas.'],agency:'ead',priority:['مرتفعة','High']},
+coast:{name:['تلوث الساحل والقرم','Coastal and mangrove pollution'],threat:['الزيوت والنفايات تضر الموائل البحرية','Oil and waste threaten marine habitats'],solution:['لا تلمس الزيت أو المواد المجهولة. أبلغ هيئة البيئة من مكان آمن؛ الوصف يكفي. لا تدخل المحميات.','Do not touch oil or unknown substances. Notify EAD from a safe place; a written description is enough. Do not enter protected areas.'],agency:'ead',priority:['مرتفعة','High']},
 farm:{name:['الري وملوحة التربة','Farm irrigation and salinity'],threat:['الري المفرط وتراكم الأملاح','Over-irrigation and salt accumulation'],solution:['اطلب تحليل ملوحة التربة والمياه لدى مختص، واستخدم جدول ري مناسب للمحصول. قارن قراءات المياه لفترات متساوية.','Request professional soil and water salinity testing, use crop-specific irrigation schedules, and compare water readings for equal periods.'],agency:'adafsa',priority:['متوسطة','Moderate']},
 wildlife:{name:['الحياة البرية والبحرية','Marine and desert wildlife'],threat:['الإصابات واضطراب الموائل','Injury and habitat disturbance'],solution:['حافظ على المسافة ولا تحاول لمس الحيوان أو نقله. أبلغ الجهة المختصة؛ لا تنشر إحداثيات الأنواع الحساسة.','Keep your distance and do not touch or move the animal. Notify specialists; do not publish sensitive species coordinates.'],agency:'ead',priority:['مرتفعة','High']},
 camp:{name:['نظافة الشواطئ والمخيمات','Clean beaches and campsites'],threat:['البلاستيك ومخلفات التخييم','Plastic and camping litter'],solution:['اجمع المخلفات العادية فقط إذا كان المكان آمنًا، وفرزها وفق تعليمات الجهة المعتمدة. أبلغ عن المواد الخطرة.','Collect only ordinary litter if safe; sort according to approved guidance. Report hazardous waste.'],agency:'tadweer',priority:['متوسطة','Moderate']},
@@ -101,7 +101,7 @@ function go(p,returning=false){if(!Object.hasOwn(pageNames,p))return;tileReset()
  if(!returning&&page!==p){screenHistory.push(page);if(screenHistory.length>30)screenHistory.shift();}geoAttempt++;reportLoc=null;page=p;render();window.scrollTo(0,0);$('#app').focus({preventScroll:true});void load(p);}
 function guide(k){
  const v=data[k]||data.water;
- return '<div class="card guidance"><span class="tag">'+T('إرشاد مبني على قواعد، ليس تشخيصًا آليًا','Rule-based guidance, not AI diagnosis')+'</span><h3>'+esc(tr(v.name))+'</h3><p><strong>'+T('ما الذي نريد حمايته؟','What are we protecting?')+'</strong> '+esc(tr(v.threat))+'</p><p>'+esc(tr(v.solution))+'</p><div class="row">'+(k==='other'?'':btn(T('ابحث عن جهة','Find a suitable service'),'data-near="'+esc(k)+'"','outline'))+href(portal,'TAMM ↗')+'</div></div>';
+ return '<div class="card guidance"><span class="tag">'+T('إرشاد مبني على قواعد، ليس تشخيصًا آليًا','Rule-based guidance, not AI diagnosis')+'</span><h3>'+esc(tr(v.name))+'</h3><p><strong>'+T('ما الذي نريد حمايته؟','What are we protecting?')+'</strong> '+esc(tr(v.threat))+'</p><p>'+esc(tr(v.solution))+'</p><p class="small">'+T('صف المشكلة لا الأشخاص. لا تذكر أسماءً أو لوحات أو عناوين خاصة، ولا تواجه أحدًا.','Describe the issue, not people. Do not include names, plates or private addresses, and do not confront anyone.')+'</p><div class="row">'+(k==='other'?'':btn(T('ابحث عن جهة','Find a suitable service'),'data-near="'+esc(k)+'"','outline'))+href(portal,'TAMM ↗')+'</div></div>';
 }
 const photoExamples={
  water:['تسرّب من أنبوب على أرض رملية','A pipe leaking water onto sandy ground'],
@@ -238,9 +238,18 @@ function home(){
  (tileOrder.some((k,i)=>k!==defaultTileOrder[i])?btn(T('إعادة الترتيب الأصلي','Reset card order'),'data-reset-tiles="1"','outline small tile-order-reset'):'')+
  '<div class="grid cards" id="issueTiles">'+tileOrder.map(k=>[k,data[k]]).map(([k,d])=>'<article class="card tile'+(firstSwapKey===k?' tile-selected':'')+'" data-issue-tile="'+k+'">'+categoryPhoto(k)+'<div class="inside"><h3>'+esc(tr(d.name))+'</h3><p>'+esc(tr(d.threat))+'</p>'+(k==='coast'?'<a class="small tile-credit" href="/photo-credits.html">'+T('حقوق الصورة','Photo credits')+'</a>':'')+(tileSwapMode?btn(firstSwapKey===k?T('تم اختيارها','Selected'):T('اختر للتبديل','Select to swap'),'data-select-tile="'+k+'" aria-pressed="'+(firstSwapKey===k)+'" aria-label="'+esc(T('تبديل: ','Swap: ')+tr(d.name))+'"','outline'):btn(T('ابدأ من هنا','Start here'),'data-category="'+k+'"','outline'))+(k==='roads'&&!tileSwapMode?wasteShortcut('outline small'):'')+'</div></article>').join('')+'</div><h2>'+T('شارك وتابع الأثر','Participate and follow progress')+'</h2><div class="grid">'+box(T('مبادرات خضراء','Green initiatives'),'<p>'+T('اقترح مبادرة أو صوّت طوعًا.','Propose an idea or vote voluntarily.')+'</p>'+btn(T('استكشف المبادرات','Explore initiatives'),'data-go="ideas"','outline'))+box(T('أدلة التقدم','Evidence of progress'),'<p>'+T('نتائج ذاتية ومراجعات منفصلة دون مبالغة.','Separate self-reported updates and reviewer outcomes.')+'</p>'+btn(T('عرض الأثر','View impact'),'data-go="impact"','outline'))+box(T('ساعد في تطوير بلّغ','Help improve BALGH'),'<p>'+T('شفت مخلفات في طريقك؟ شارك موقعها من مكان آمن.','Saw litter on your route? Share its location from a safe spot.')+'</p>'+btn(T('شارك موقع نفايات في طريقك','Report litter on your route'),'data-waste-report="1"','outline'))+box(T('قياس ميداني بسيط','Simple field check'),'<p>'+T('عدّ القطع قبل وبعد من نفس نقطة التصوير.','Count before and after from the same photo point.')+'</p>'+btn(T('افتح بطاقة القياس','Open the field card'),'data-go="field"','outline'))+'</div>';
 }
-function photoFields(prefix,required=true,pair=false){
- return '<fieldset class="upload" data-photo-slot="'+prefix+'"><legend>'+(prefix==='before'?T('قبل','Before'):pair?T('بعد (اختياري)','After (optional)'):T('بعد المعالجة','After resolution'))+'</legend><p class="muted">'+T('استخدم صورة توضيحية لا تُظهر أشخاصًا أو لوحات أو مواقع حساسة. JPEG / PNG / WebP حتى 15 ميغابايت.','Use an illustrative image without people, plates or sensitive locations. JPEG / PNG / WebP, up to 15 MB.')+'</p><div class="photo-actions"><label class="pick"><span>'+T('رفع صورة','Upload a photo')+'</span><input type="file" name="'+prefix+'Upload" accept="image/jpeg,image/png,image/webp"></label><label class="pick"><span>'+T('التقاط بالكاميرا','Take a photo')+'</span><input type="file" name="'+prefix+'Camera" accept="image/jpeg,image/png,image/webp" capture="environment"></label></div><output class="photo-status" aria-live="polite">'+T('لم تُضف صورة بعد.','No photo added yet.')+'</output>'+(pair?btn(T('إزالة الصورة','Remove photo'),'data-clear-photo="'+prefix+'" hidden','outline small'):'')+check(pair&&prefix==='after'?'afterPhotoConsent':'photoConsent',T('أوافق على حفظ هذه الصورة داخل بلّغ.','I agree to store this photo in BALGH.'),required)+'</fieldset>';
+function cameraPrivacyText(){
+ return T('التصوير اختياري. لا تُصوّر أشخاصًا دون إذنهم أو أماكن يُمنع فيها التصوير. تجنّب الوجوه ولوحات المركبات والمنازل الخاصة. إذا شككت، تابع دون صورة.','Photos are optional. Do not photograph people without permission or take photos where photography is restricted. Avoid faces, number plates and private homes. If unsure, continue without a photo.');
 }
+function photoFields(prefix,required=false,pair=false){
+ return '<fieldset class="upload" data-photo-slot="'+prefix+'"><legend>'+(prefix==='before'?T('قبل (اختياري)','Before (optional)'):T('بعد (اختياري)','After (optional)'))+'</legend><p class="muted">'+T('صورة اختيارية، JPEG أو PNG أو WebP حتى 15 ميغابايت. لا تُظهر أشخاصًا أو لوحات أو أماكن حساسة.','Optional photo, JPEG, PNG or WebP up to 15 MB. Do not show people, plates or sensitive places.')+'</p><div class="photo-actions"><label class="pick"><span>'+T('اختر صورة','Choose photo')+'</span><input type="file" name="'+prefix+'Upload" accept="image/jpeg,image/png,image/webp"></label>'+
+ btn(T('افتح الكاميرا','Open camera'),'data-open-camera="'+prefix+'"','outline')+
+ '<input type="file" name="'+prefix+'Camera" class="camera-picker" accept="image/jpeg,image/png,image/webp" capture="environment" hidden></div>'+
+ '<div class="photo-privacy-editor" hidden></div><output class="photo-status" aria-live="polite">'+T('لم تُضف صورة.','No photo added.')+'</output>'+
+ btn(T('إزالة الصورة','Remove photo'),'data-clear-photo="'+prefix+'" hidden','outline small')+
+ check(pair&&prefix==='after'?'afterPhotoConsent':'photoConsent',T('راجعت الصورة وأوافق على حفظها بشكل خاص في بلّغ.','I reviewed this photo and agree to store it privately in BALGH.'),false)+'</fieldset>';
+}
+
 const ownReportId=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 function similarOwnReport(rows, draft, now=Date.now()){
  const valid=p=>Number.isFinite(p?.lat)&&Number.isFinite(p?.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180;
@@ -262,13 +271,13 @@ function similarOwnReport(rows, draft, now=Date.now()){
  return null;
 }
 function report(){
- return section('01 · BALGH',T('سجّل بلاغًا بيئيًا','Create an environmental report'),T('اختر الفئة والمنطقة، وأضف صورة توضيحية فقط. تبقى الإحداثيات اختيارية وخاصة.','Choose the issue and area, and add an illustrative photo. Precise location is optional and private.'))+
+ return section('01 · BALGH',T('سجّل بلاغًا بيئيًا','Create an environmental report'),T('صف المشكلة لا الأشخاص. الصور والإحداثيات اختيارية وتبقى خاصة.','Describe the issue, not people. Photos and exact coordinates are optional and remain private.'))+
  '<div class="split"><form id="reportForm" class="panel">'+select(T('نوع المشكلة','Issue type'),'category',cats(selected,true),'cat')+
  '<div id="manualTypeWrap"'+(selected==='other'?'':' hidden')+'>'+input(T('اكتب نوع المشكلة','Type the issue'),'manualType','maxlength="80" id="reportManualType" autocomplete="off"'+(selected==='other'?' required':''),reportDraft.manualType)+'</div>'+
  input(T('عنوان البلاغ','Report title'),'title','required maxlength="120"',reportDraft.title)+select(T('المنطقة من القائمة','Area from list'),'area',options(areas.map(([id,ar])=>[id,id==='Other'?T('أخرى / اكتب يدويًا','Other / type manually'):T(ar,id)]),reportDraft.area),'reportAreaSelect')+
  input(T('أو اكتب اسم المنطقة يدويًا','Or enter the area manually'),'areaManual','maxlength="80" id="reportAreaManual" autocomplete="off"',reportDraft.areaManual)+
  '<p class="small">'+T('يكفي اسم الحي أو المنطقة، مثل ديرة أو ليوا. تقدر تذكر معلمًا عامًا قريبًا في خانة الوصف. لا تكتب عنوان منزل أو إحداثيات.','You can mention a nearby public landmark in the description. Do not enter a home address or coordinates.')+'</p>'+
- text(T('الوصف','Description'),'description','required maxlength="1500"',reportDraft.description)+'<p class="muted">'+T('أضف صورة قبل المعالجة. صورة بعد المعالجة اختيارية، ويمكنك إضافتها لاحقًا من بلاغاتي.','Add a photo before resolution. An after photo is optional and can be added later from My reports.')+'</p><div class="report-photo-pair">'+photoFields('before',true,true)+photoFields('after',false,true)+'</div>'+
+ text(T('الوصف','Description'),'description','required maxlength="1500"',reportDraft.description)+'<p class="muted">'+T('الصورتان اختياريتان. تقدر تحفظ البلاغ بدون صور وتوثّق المعالجة لاحقًا من بلاغاتي.','Both photos are optional. Submit without photos and document resolution later in My reports.')+'</p><div class="report-photo-pair">'+photoFields('before',true,true)+photoFields('after',false,true)+'</div>'+
  '<fieldset class="upload"><legend>'+T('الموقع الدقيق (اختياري)','Precise location (optional)')+'</legend>'+check('locationConsent',T('أوافق على حفظ الموقع الدقيق بشكل خاص مع هذا البلاغ.','I consent to privately storing precise location with this report.'))+
  '<div class="row">'+btn(T('استخدم موقعي الآن','Use my location now'),'id="gps" disabled','outline')+'<output id="gpsStatus" aria-live="polite">'+T('لم يُضف موقع. اسم المنطقة يكفي.','No location attached. Area alone is enough.')+'</output></div>'+'</fieldset>'+
  '<div class="subform">'+btn(T('تحقّق من بلاغاتي المشابهة','Check my similar reports'),'data-own-similar="1"','outline')+
@@ -325,7 +334,7 @@ function reportCard(r,review=false){
    '<button type="submit">'+T('احفظ المراجعة','Save review')+'</button></form>';
  }else if(!p.pointOnly&&!['resolved','rejected'].includes(p.status)){
   update='<details class="panel-disclosure"><summary>'+T('أضف دليل المعالجة','Add resolution evidence')+'</summary><form data-resolve="'+id+'" class="subform">'+
-   text(T('ماذا تغيّر؟','What changed?'),'note','required maxlength="1000"',afterDraft.get(r.id)||'')+photoFields('after')+'<button type="submit">'+T('وثّق المعالجة ذاتيًا','Document resolution')+'</button></form></details>';
+   text(T('ماذا تغيّر؟','What changed?'),'note','maxlength="1000"',afterDraft.get(r.id)||'')+photoFields('after')+'<button type="submit">'+T('وثّق المعالجة ذاتيًا','Document resolution')+'</button></form></details>';
  }
  return '<article class="card report-card"'+(!review&&ownReportId(r.id)?' id="my-report-'+r.id+'" tabindex="-1"':'')+'><div class="row"><span class="tag">'+esc(statusToText(p.status))+'</span><span class="tag neutral">'+esc(p.pointOnly?T('موقع فقط','Location only'):evidenceLabel(p))+'</span></div><h3>'+esc(p.title)+'</h3><p class="small">'+esc(p.manualArea||(p.pointOnly?T('موقع GPS خاص','Private GPS location'):areaName(p.area)))+' • '+esc(String(r.created||'').slice(0,10))+' • '+id.slice(0,8)+'</p><p>'+(p.manualType&&!review?'<strong>'+esc(T('نوع المشكلة: ','Issue type: ')+p.manualType)+'</strong><br>':'')+esc(p.description)+'</p>'+photoPair(p)+(p.note?'<p class="note">'+esc(p.note)+'</p>':'')+update+handoff+privacy+(!review?'<p>'+btn(T('حذف البلاغ','Delete report'),'data-delete-report="'+id+'"','outline')+'</p>':'')+(!review&&/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(r.id)?sharePanel('share-'+r.id,shareSummary(r)):'')+'</article>';
 }
@@ -402,7 +411,7 @@ function sharePointMap(point){
  (inside?'<circle class="gps-preview-dot" cx="'+xy[0]+'" cy="'+xy[1]+'" r="10" fill="#ac4324" stroke="white" stroke-width="3"/>':'')+'</svg>'+
  '<p class="small">'+T('خريطة تقريبية للظفرة: Natural Earth وGeoNames.','Approximate Al Dhafra map: Natural Earth and GeoNames.')+'</p>'+
  (point&&!inside?notice(T('تم تحديد الموقع، لكنه خارج حدود خريطة الظفرة المعروضة.','GPS found your location outside the displayed Al Dhafra map.')):'')+
- (point?'<p class="small">'+T('فتح النقطة في تطبيق الخرائط يشارك إحداثياتها مع خدمة الخرائط.','Opening the point in Maps shares its coordinates with the map provider.')+'</p>'+href('https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(point.lat+','+point.lon),T('افتح النقطة في الخرائط','Open point in Maps')):'')+'</div>';
+ '<p class="small">'+T('الخريطة للمعاينة هنا فقط؛ لا ننقل إحداثياتك إلى خدمة خرائط.','This map is a local preview; your coordinates are not sent to a map service.')+'</p></div>';
 }
 function pointView(){
  return section('BALGH',T('مشاركة موقع نفايات في طريقك','Share a litter location on your route'),T('حدد الموقع من مكان آمن. لا تستخدم الهاتف وأنت تقود.','Set the location from a safe spot. Do not use your phone while driving.'))+
@@ -452,7 +461,7 @@ function ideas(){
  '<div class="split"><form id="ideaForm" class="panel"><h2>'+T('فكرتك الخضراء','Your green idea')+'</h2>'+
  select(T('المجال','Category'),'category',cats(selected))+input(T('عنوان الفكرة','Idea title'),'title','maxlength="120" required')+
  select(T('المنطقة','Area'),'area',areaOpts())+text(T('الحل وخطوة قياس النجاح','Solution and a success measure'),'description','required maxlength="1500"')+
- check('publishConsent',T('أوافق على نشر النص والمنطقة العامة. لن أضع اسمًا أو رقم هاتف أو إحداثيات في النص.','I consent to publishing this text and general area. I will not include names, phone numbers or coordinates.'))+
+ check('publishConsent',T('أوافق على نشر النص والمنطقة العامة. لن أضع أسماءً أو أرقام هواتف أو عناوين خاصة أو إحداثيات في النص.','I consent to publishing this text and general area. I will not include names, phone numbers, private addresses, or coordinates.'))+
  '<button type="submit">'+T('احفظ الفكرة','Save idea')+'</button><p class="small">'+T('عند ترك الموافقة فارغة، تبقى الفكرة في سجلك الخاص.','Leave consent unchecked to keep the idea in your private records.')+'</p></form>'+
  '<section><h2>'+T('المبادرات المنشورة','Published initiatives')+'</h2>'+
  (ideasData.length?ideasData.map(i=>'<article class="card"><span class="tag">'+esc(areaName(i.area))+'</span><h3>'+esc(i.title)+'</h3><p>'+esc(i.description)+'</p><div class="row">'+
@@ -532,7 +541,7 @@ function readImage(file){
   img.onload=()=>done(resolve,img);img.onerror=()=>done(reject,Error('Image could not be opened.'));img.src=url;
  });
 }
-async function photo(file){
+async function photoCanvas(file){
  if(!file?.size)throw Error(T('أضف صورة قبل الحفظ.','Add a photo before saving.'));
  if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>15000000)throw Error(T('اختر JPEG أو PNG أو WebP بحجم أقل من 15 ميغابايت.','Choose JPEG, PNG or WebP under 15 MB.'));
  let source;
@@ -545,15 +554,68 @@ async function photo(file){
   canvas.width=Math.max(1,Math.round(w*factor));canvas.height=Math.max(1,Math.round(h*factor));
   const ctx=canvas.getContext('2d');if(!ctx)throw Error(T('تعذّر تجهيز الصورة.','Image processing is unavailable.'));
   ctx.fillStyle='#ffffff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(source,0,0,canvas.width,canvas.height);
-  const out=canvas.toDataURL('image/jpeg',.68);
-  if(!validImage(out))throw Error(T('الصورة كبيرة بعد ضغطها. اختر صورة أصغر.','The processed photo is too large. Choose a smaller photo.'));
-  return out;
+  return canvas;
  }finally{source.close?.();}
 }
 const chosenFiles=new WeakMap();
 function fileFor(form,prefix){
  return chosenFiles.get(form)?.[prefix]||form.elements.namedItem(prefix+'Camera')?.files?.[0]||form.elements.namedItem(prefix+'Upload')?.files?.[0];
 }
+
+const photoReviews=new WeakMap(),maskSize=4;
+function photoReview(form,prefix){return photoReviews.get(form)?.[prefix];}
+function setPhotoReview(form,prefix,review){
+ const entries=photoReviews.get(form)||{};
+ if(review)entries[prefix]=review;else delete entries[prefix];
+ photoReviews.set(form,entries);
+}
+function drawPrivacyPhoto(rev){
+ const canvas=rev.preview,ctx=canvas.getContext('2d');
+ ctx.drawImage(rev.original,0,0);ctx.fillStyle='#141414';
+ for(const i of rev.cells){
+  const row=Math.floor(i/maskSize),col=i%maskSize;
+  const x=Math.floor(col*canvas.width/maskSize),y=Math.floor(row*canvas.height/maskSize);
+  ctx.fillRect(x,y,Math.ceil((col+1)*canvas.width/maskSize)-x,Math.ceil((row+1)*canvas.height/maskSize)-y);
+ }
+ // Optional detector assists only where the browser supports it. Manual review is still required.
+ for(const face of rev.faces){
+  const pad=Math.max(4,Math.round(Math.max(face.width,face.height)*.15));
+  ctx.fillRect(face.x-pad,face.y-pad,face.width+2*pad,face.height+2*pad);
+ }
+ rev.optimized=null;
+}
+async function showPhotoReview(form,prefix,file){
+ const slot=form.querySelector('[data-photo-slot="'+prefix+'"]'),editor=slot?.querySelector('.photo-privacy-editor');
+ if(!editor)return;
+ setPhotoReview(form,prefix,null);editor.hidden=false;
+ editor.textContent=T('جارٍ فتح معاينة خاصة…','Opening private preview…');
+ try{
+  const original=await photoCanvas(file);if(!form.isConnected||fileFor(form,prefix)!==file)return;
+  const preview=document.createElement('canvas');preview.width=original.width;preview.height=original.height;
+  const review={file,original,preview,faces:[],cells:new Set(),optimized:null};
+  if(typeof window.FaceDetector==='function'){
+   try{
+    const faces=await new window.FaceDetector({fastMode:false,maxDetectedFaces:20}).detect(original);
+    review.faces=faces.map(face=>face.boundingBox).filter(box=>box&&[box.x,box.y,box.width,box.height].every(Number.isFinite));
+   }catch{}
+  }
+  if(!form.isConnected||fileFor(form,prefix)!==file)return;
+  setPhotoReview(form,prefix,review);
+  editor.innerHTML='<p class="small">'+T('راجع الصورة محليًا. اضغط المربعات لتغطية الوجوه واللوحات وأي تفاصيل خاصة بغطاء معتم. هذه المعاينة لا تضمن اكتشافها تلقائيًا.','Review the image on this device. Tap squares to cover faces, plates and private details with an opaque mask. This preview does not guarantee automatic detection.')+'</p>'+
+  '<div class="photo-mask-stage"><div class="photo-mask-sheet">'+Array.from({length:maskSize*maskSize},(_,i)=>'<button type="button" data-mask-cell="'+i+'" data-mask-prefix="'+prefix+'" aria-pressed="false" aria-label="'+esc(T('غطّ المربع ','Mask square ')+String(i+1))+'"></button>').join('')+'</div></div>'+
+  btn(T('اعتمد المعاينة','Approve preview'),'data-confirm-photo="'+prefix+'"','outline small');
+  editor.querySelector('.photo-mask-stage').prepend(preview);
+  drawPrivacyPhoto(review);
+ }catch(err){
+  if(form.isConnected&&fileFor(form,prefix)===file)editor.textContent=errText(err,'ما قدرنا نفتح المعاينة. أزل الصورة أو تابع دونها.','Preview unavailable. Remove the photo or continue without it.');
+ }
+}
+function reviewedPhoto(form,prefix,file){
+ const v=photoReview(form,prefix);
+ if(!v||v.file!==file||!v.optimized)throw Error(T('اعتمد معاينة الصورة بعد تغطية التفاصيل الخاصة، أو أزلها.','Approve the photo preview after masking private details, or remove the photo.'));
+ return v.optimized;
+}
+
 function localExport(){
  const safe=records.map(r=>({id:r.id,kind:r.kind,created:r.created,category:r.payload?.category,area:r.payload?.area,
   ...(r.kind==='report'?{status:r.payload?.status,evidence:r.payload?.evidence||'self_reported',beforePhoto:validImage(r.payload?.before),afterPhoto:validImage(r.payload?.after)}:{}),
@@ -586,7 +648,8 @@ document.addEventListener('change',e=>{
   const alt=f.elements.namedItem(other);if(alt)alt.value='';
   const slot=el.closest('[data-photo-slot]'), clear=slot?.querySelector('[data-clear-photo]');
   if(clear)clear.hidden=false;
-  const status=slot?.querySelector('.photo-status');if(status)status.textContent=T('الصورة جاهزة للمراجعة والحفظ.','Photo selected. It will upload only when you save.');
+  const status=slot?.querySelector('.photo-status');if(status)status.textContent=T('راجع الصورة قبل حفظها.','Review the photo before saving.');
+  void showPhotoReview(f,prefix,el.files[0]);
  }
 });
 document.addEventListener('input',e=>{
@@ -668,12 +731,36 @@ document.addEventListener('click',async e=>{
   if(page!=='report'||!ownReportId(id)||!records.some(r=>r.id===id&&r.kind==='report'))return;
   go('track');const card=$('#my-report-'+id);card?.focus({preventScroll:true});card?.scrollIntoView({block:'start'});return;
  }
+ if(d.openCamera&&['before','after'].includes(d.openCamera)&&b.form){
+  const picker=b.form.elements.namedItem(d.openCamera+'Camera');
+  if(picker&&window.confirm(cameraPrivacyText()))picker.click();
+  return;
+ }
+ if(d.maskCell!==undefined&&b.form){
+  const prefix=d.maskPrefix,index=Number(d.maskCell),v=photoReview(b.form,prefix);
+  if(!v||v.file!==fileFor(b.form,prefix)||!Number.isInteger(index)||index<0||index>=maskSize*maskSize)return;
+  if(v.cells.has(index))v.cells.delete(index);else v.cells.add(index);
+  b.setAttribute('aria-pressed',String(v.cells.has(index)));
+  drawPrivacyPhoto(v);
+  const status=b.closest('[data-photo-slot]')?.querySelector('.photo-status');
+  if(status)status.textContent=T('اعتمد المعاينة من جديد قبل الحفظ.','Approve the preview again before saving.');
+  return;
+ }
+ if(d.confirmPhoto&&b.form){
+  const v=photoReview(b.form,d.confirmPhoto);if(!v||v.file!==fileFor(b.form,d.confirmPhoto))return;
+  const out=v.preview.toDataURL('image/jpeg',.68);
+  if(!validImage(out)){toast(T('الصورة كبيرة بعد المعالجة. اختر صورة أصغر.','The processed image is too large. Choose a smaller photo.'),true);return;}
+  v.optimized=out;
+  const status=b.closest('[data-photo-slot]')?.querySelector('.photo-status');
+  if(status)status.textContent=T('اعتُمدت المعاينة. لا تُرسل إلا عند الحفظ.','Preview approved. It will only be sent when you save.');
+  return;
+ }
  if(d.clearPhoto){
   const prefix=d.clearPhoto, form=b.form,slot=b.closest('[data-photo-slot]');
-  if(form?.id!=='reportForm'||!['before','after'].includes(prefix)||!slot)return;
-  const saved=chosenFiles.get(form);if(saved)delete saved[prefix];
+  if((form?.id!=='reportForm'&&!form?.dataset?.resolve)||!['before','after'].includes(prefix)||!slot)return;
+  const saved=chosenFiles.get(form);if(saved)delete saved[prefix];setPhotoReview(form,prefix,null);const editor=slot.querySelector('.photo-privacy-editor');if(editor){editor.hidden=true;editor.innerHTML='';}
   for(const key of ['Camera','Upload']){const field=form.elements.namedItem(prefix+key);if(field)field.value='';}
-  const consent=form.elements.namedItem(prefix==='after'?'afterPhotoConsent':'photoConsent');if(consent)consent.checked=false;
+  const consent=form.elements.namedItem(prefix==='after'&&form.id==='reportForm'?'afterPhotoConsent':'photoConsent');if(consent)consent.checked=false;
   const status=slot.querySelector('.photo-status');if(status)status.textContent=T('لم تُضف صورة بعد.','No photo added yet.');
   b.hidden=true;slot.querySelector('input[type=file]')?.focus();return;
  }
@@ -793,11 +880,15 @@ document.addEventListener('submit',async e=>{
    if(kind==='report'){
     if(get('areaManual').trim())payload.manualArea=get('areaManual').trim();
     if(payload.category==='other')payload.manualType=get('manualType').trim();
-    if(!fd.has('photoConsent'))throw Error(T('وافق على حفظ الصورة أولًا.','Consent to storing the photo first.'));
-    payload.photoConsent=true;payload.evidence='self_reported';payload.before=await photo(fileFor(form,'before'));
+    const before=fileFor(form,'before');
+    payload.evidence='self_reported';
+    if(before){
+     if(!fd.has('photoConsent'))throw Error(T('وافق على حفظ صورة «قبل» أو أزلها.','Consent to storing the before photo or remove it.'));
+     payload.photoConsent=true;payload.before=reviewedPhoto(form,'before',before);
+    }
     const after=fileFor(form,'after');if(after){
      if(!fd.has('afterPhotoConsent'))throw Error(T('وافق على حفظ صورة «بعد» أو أزلها.','Consent to storing the after photo or remove it.'));
-     payload.afterPhotoConsent=true;payload.after=await photo(after);
+     payload.afterPhotoConsent=true;payload.after=reviewedPhoto(form,'after',after);
     }
     payload.reviewConsent=fd.has('reviewConsent');
     if(fd.has('locationConsent')&&reportLoc){payload.locationConsent=true;payload.location=reportLoc;}
@@ -808,8 +899,12 @@ document.addEventListener('submit',async e=>{
    else if(kind==='idea'){form.reset();await load('ideas');}else render();
    toast(T('تم الحفظ. لم تُرسل أي رسالة إلى جهة رسمية.','Saved. No message was sent to authorities.'));
   } else if(form.dataset.resolve){
-   if(!fd.has('photoConsent'))throw Error(T('وافق على حفظ الصورة أولًا.','Consent to storing the photo first.'));
-   await api('/api/records/'+encodeURIComponent(form.dataset.resolve)+'/resolve','POST',{note:get('note'),after:await photo(fileFor(form,'after')),photoConsent:true});
+   const after=fileFor(form,'after'),resolution={note:get('note').trim()};
+   if(after){
+    if(!fd.has('photoConsent'))throw Error(T('وافق على حفظ الصورة أو أزلها.','Consent to storing the photo or remove it.'));
+    resolution.after=reviewedPhoto(form,'after',after);resolution.photoConsent=true;
+   }
+   await api('/api/records/'+encodeURIComponent(form.dataset.resolve)+'/resolve','POST',resolution);
    afterDraft.delete(form.dataset.resolve);await refreshRecords();render();toast(T('حُفظ التوثيق الذاتي.','Self-reported evidence saved.'));
   } else if(form.dataset.volunteerForm){
    if(!fd.has('consent'))throw Error(T('اختر الموافقة لتسجيل الاهتمام.','Select consent before recording interest.'));

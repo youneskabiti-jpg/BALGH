@@ -83,6 +83,7 @@ function record(row,staff=false,summary=false){
  const p=privatePayload(row);
  if(staff){
   delete p.location;delete p.locationConsent;delete p.manualArea;delete p.manualType;
+  p.area=coarseArea(p.area)||'Other';
   if(summary){
    p.hasBefore=Boolean(p.before);p.hasAfter=Boolean(p.after);
    delete p.before;delete p.after;
@@ -141,13 +142,12 @@ function recordPayload(a){
  }
  if(a.category==='other')p.manualType=str(a.manualType,80);
  if(a.kind==='report'&&str(a.manualArea,80))p.manualArea=str(a.manualArea,80);
- if(a.before){
-  if(a.photoConsent!==true)fail(400,'Photo permission is required.');
+ if(Object.hasOwn(a,'before')){
+  if(a.kind!=='report'||a.photoConsent!==true)fail(400,'Photo permission is required.');
   p.before=cleanPhoto(a.before);
   if(!p.before)fail(400,'Use a valid JPEG, PNG, or WebP photo.');
  }
- if(a.kind==='report'&&!p.before&&!p.pointOnly)fail(400,'Photo required.');
- if(a.after){
+ if(Object.hasOwn(a,'after')){
   if(a.kind!=='report'||a.afterPhotoConsent!==true)fail(400,'After photo permission is required.');
   p.after=cleanPhoto(a.after);
   if(!p.after)fail(400,'Use a valid after photo.');
@@ -190,6 +190,11 @@ async function dashboard(db){
 const areaAllow=new Set(['liwa','mezairaa','madinat zayed','ghayathi','mirfa','ruwais','sila','al dhafra',
  'ليوا','مزيرعة','مدينة زايد','غياثي','المرفأ','الرويس','السلع','الظفرة']);
 const coarseArea=val=>areaAllow.has(String(val??'').toLowerCase())?val:'';
+function redactPublicIdea(value){
+ const coordinate=/[+\-]?[0-9٠-٩۰-۹]{1,3}[.٫][0-9٠-٩۰-۹]{3,}\s*[,،;/\s]\s*[+\-]?[0-9٠-٩۰-۹]{1,3}[.٫][0-9٠-٩۰-۹]{3,}/gu;
+ return String(value??'').replace(/(?:https?:\/\/|www\.)[^\s<>"']+/giu,'[…]')
+  .replace(coordinate,'[…]');
+}
 async function community(db,owner){
  const rows=await db.all(`SELECT r.id,r.payload,r.created FROM ${WITH_META} WHERE r.kind='idea' AND m.publish_consent=1 ORDER BY r.created DESC LIMIT 100`);
  const activity=await db.all(`SELECT a.record_id,a.kind,COUNT(*) n,MAX(CASE WHEN a.actor=? THEN 1 ELSE 0 END) mine
@@ -201,7 +206,7 @@ async function community(db,owner){
  }
  return {ideas:rows.map(r=>{
   const p=JSON.parse(r.payload),g=grouped.get(r.id),vote=g?.vote,volunteer=g?.volunteer;
-  return {id:r.id,title:p.title,description:p.description,category:p.category,area:coarseArea(p.area),
+  return {id:r.id,title:redactPublicIdea(p.title),description:redactPublicIdea(p.description),category:p.category,area:coarseArea(p.area),
    votes:Number(vote?.n??0),voted:Boolean(vote?.mine),volunteers:Number(volunteer?.n??0),volunteered:Boolean(volunteer?.mine)};
  })};
 }
@@ -290,8 +295,11 @@ async function dispatch(req,res,url,origin,db,opts){
  }
  const resolve=route.match(new RegExp('^/api/records/('+rid+')/resolve$'));
  if(method==='POST'&&resolve){
-  const after=a.photoConsent===true?cleanPhoto(a.after):null,note=str(a.note,1000);
-  if(!after||!note)fail(400,'After photo, consent and note are required.');
+  const hasAfter=Object.hasOwn(a,'after'),note=str(a.note,1000);
+  if(hasAfter&&a.photoConsent!==true)fail(400,'After photo permission is required.');
+  const after=hasAfter?cleanPhoto(a.after):null;
+  if(hasAfter&&!after)fail(400,'Use a valid after photo.');
+  if(!after&&!note)fail(400,'A resolution note or an after photo is required.');
   await db.tx(async client=>{
    const row=await client.get(`SELECT ${select} FROM ${WITH_META} WHERE ${owns}`,resolve[1],owner.actor,owner.raw);
    if(!row||row.kind!=='report')fail(404,'Not found.');
@@ -299,7 +307,7 @@ async function dispatch(req,res,url,origin,db,opts){
    if(p.pointOnly)fail(409,'Location-only reports do not include resolution evidence.');
    if(['resolved','rejected'].includes(p.status))fail(409,'Case is already closed.');
    delete p.version;delete p.publishConsent;delete p.reviewConsent;
-   p.status='resolved';p.after=after;p.note=note;p.resolvedAt=timestamp();
+   p.status='resolved';if(after)p.after=after;p.note=note;p.resolvedAt=timestamp();
    const version=await ensureMeta(client,row);
    await change(client,row,version,p,'resolved',false,row.review_consent,row.publish_consent);
    await audit(client,row.id,owner.actor,'self_reported_resolution','','resolved',false);

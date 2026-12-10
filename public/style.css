@@ -45,3 +45,7 @@
 .waste-shortcut{display:inline-flex;align-items:center;justify-content:center;gap:.4em}.waste-shortcut svg{flex:0 0 auto;pointer-events:none}
 
 .share-point-map{margin-block:0 1.1rem}.share-point-map svg{display:block;max-width:100%;width:620px;height:auto;border-radius:12px;border:1px solid #bacabe}.share-point-map p{margin-block:.35rem}
+
+.camera-picker[hidden]{display:none!important}.upload [data-clear-photo][hidden]{display:none!important}
+
+.photo-privacy-editor[hidden]{display:none!important}.photo-privacy-editor{margin-block:.55rem}.photo-mask-stage{position:relative;direction:ltr;margin-block:.45rem;border:1px solid #557063}.photo-mask-stage canvas{display:block;width:100%;height:auto}.photo-mask-sheet{position:absolute;inset:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(4,minmax(0,1fr))}.photo-mask-sheet button{padding:0;min-width:0;min-height:0;border:1px dashed #fff8;border-radius:0;background:transparent}.photo-mask-sheet button[aria-pressed=true]{outline:1px solid #ffc878}.photo-mask-sheet button:focus-visible{outline:2px solid #ffc878;outline-offset:-2px}

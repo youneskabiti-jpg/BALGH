@@ -206,3 +206,53 @@ test('GPS quick reports require consent, skip photo only for roads, and stay pri
  await reviewer('/api/reviewer/login','POST',{username:'demo-reviewer',password:testPass});
  await reviewer('/api/reviewer/cases/'+id,'GET',undefined,404);
 });
+
+test('optional photos and textual resolutions stay private and cannot be verified as photo evidence',async t=>{
+ const base=await running(t,{BALGH_REVIEWER_USERNAME:'demo-reviewer',BALGH_REVIEWER_PASSWORD:testPass});
+ const owner=client(base),stranger=client(base),reviewer=client(base);
+ const fixture={kind:'report',category:'roads',title:'TEXT-REPORT-PRIVATE',description:'OWNER-ONLY-EXAMPLE',area:'Sensitive exact synthetic address',manualArea:'SECRET-LANDMARK-FIXTURE',location:{lat:24.123456,lon:53.654321},locationConsent:true};
+ const {id}=await owner('/api/records','POST',{...fixture,publishConsent:true},201);
+ await owner('/api/records','POST',{...fixture,before:png},400);
+ await owner('/api/records','POST',{...fixture,after:png},400);
+ await owner('/api/records','POST',{...fixture,before:'invalid',photoConsent:true},400);
+ const visible=(await owner('/api/records','POST',{...fixture,reviewConsent:true},201)).id;
+ const existingAfter=(await owner('/api/records','POST',{...fixture,after:png,afterPhotoConsent:true},201)).id;
+ const photoOnly=(await owner('/api/records','POST',fixture,201)).id;
+ assert.ok(!(await stranger('/api/records')).some(x=>[id,visible,existingAfter,photoOnly].includes(x.id)));
+ for(const data of [await stranger('/api/metrics'),await stranger('/api/community')]){
+  const raw=JSON.stringify(data);
+  for(const privateToken of [id,visible,'TEXT-REPORT-PRIVATE','SECRET-LANDMARK-FIXTURE','24.123456','Sensitive exact synthetic address','data:image/'])assert.ok(!raw.includes(privateToken));
+ }
+ await reviewer('/api/reviewer/login','POST',{username:'demo-reviewer',password:testPass});
+ await reviewer('/api/reviewer/cases/'+id,'GET',undefined,404);
+ const screened=(await reviewer('/api/reviewer/cases/'+visible)).case.payload;
+ assert.equal(screened.area,'Other');assert.equal(screened.location,undefined);assert.equal(screened.manualArea,undefined);
+ await stranger('/api/records/'+visible+'/resolve','POST',{note:'Unrelated browser cannot resolve'},404);
+ await owner('/api/records/'+visible+'/resolve','POST',{},400);
+ await owner('/api/records/'+visible+'/resolve','POST',{after:png,note:'Consent is required'},400);
+ await owner('/api/records/'+visible+'/resolve','POST',{after:'invalid',photoConsent:true,note:'Invalid image rejected'},400);
+ const note='Cleanup completed without photos';
+ await owner('/api/records/'+visible+'/resolve','POST',{note});
+ await owner('/api/records/'+existingAfter+'/resolve','POST',{note});
+ await owner('/api/records/'+photoOnly+'/resolve','POST',{after:png,photoConsent:true});
+ const owned=await owner('/api/records');
+ assert.equal(owned.find(x=>x.id===visible).payload.note,note);
+ assert.equal(owned.find(x=>x.id===visible).payload.status,'resolved');
+ assert.equal(owned.find(x=>x.id===visible).payload.before,undefined);
+ assert.equal(owned.find(x=>x.id===visible).payload.after,undefined);
+ assert.equal(owned.find(x=>x.id===existingAfter).payload.after,png);
+ assert.equal(owned.find(x=>x.id===photoOnly).payload.before,undefined);
+ assert.equal(owned.find(x=>x.id===photoOnly).payload.after,png);
+ const reviewing=(await reviewer('/api/reviewer/cases/'+visible)).case.payload;
+ await reviewer('/api/reviewer/cases/'+visible,'PATCH',{version:reviewing.version,status:'resolved',verified:true,note:'No photos: reject verification'},400);
+ assert.equal((await owner('/api/session')).points,0);
+ assert.equal((await stranger('/api/metrics')).totals.confirmedImpacts,0);
+});
+
+
+test('public ideas strip coordinate pairs and external location links',async t=>{
+ const base=await running(t),own=client(base),stranger=client(base);
+ await own('/api/records','POST',{kind:'idea',category:'camp',title:'Example 24.1234, 53.6543',description:'Location https://maps.example.test/pin and ٢٣٫١٢٣٤، ٥٤٫٣٤٥٦',area:'Liwa',publishConsent:true},201);
+ const output=JSON.stringify(await stranger('/api/community'));
+ for(const token of ['24.1234','53.6543','maps.example.test','٢٣٫١٢٣٤','٥٤٫٣٤٥٦'])assert.ok(!output.includes(token));
+});

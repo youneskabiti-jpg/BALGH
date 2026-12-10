@@ -1,7 +1,7 @@
-name: BALGH waste finder verification
+name: BALGH private reporting verification
 on:
   push:
-    branches: [waste-point-beta]
+    branches: [privacy-reporting-beta]
   workflow_dispatch:
 permissions:
   contents: read
