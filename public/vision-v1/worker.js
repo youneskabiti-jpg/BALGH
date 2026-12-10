@@ -1,12 +1,3 @@
-import {env,pipeline,RawImage} from '/vision-v1/transformers.web.min.js';
-env.allowRemoteModels=false;
-env.allowLocalModels=true;
-env.useBrowserCache=true;
-env.localModelPath='/vision-v1/models/';
-env.backends.onnx.wasm.numThreads=1;
-env.backends.onnx.wasm.proxy=false;
-env.backends.onnx.wasm.wasmPaths='/vision-v1/';
-
 const prompts=Object.freeze({
  water:['water leaking from a visibly broken pipe','a burst pipe with water spraying onto the ground'],
  roads:['plastic bottles and rubbish dumped along a road or sidewalk','litter scattered beside a paved street'],
@@ -28,7 +19,18 @@ function choose(rows){
  if(winner==='unknown'||score<0.35||score-other<0.18)return null;
  return winner;
 }
-let model=null,busy=false;
+let model=null,busy=false,lib=null;
+async function library(){
+ if(lib)return lib;
+ const loaded=await import('/vision-v1/transformers.web.min.js');
+ const env=loaded.env;
+ env.allowRemoteModels=false;env.allowLocalModels=true;env.useBrowserCache=true;
+ env.localModelPath='/vision-v1/models/';
+ const wasm=env.backends.onnx?.wasm;
+ if(!wasm)throw Error('No browser WebAssembly backend');
+ wasm.numThreads=1;wasm.proxy=false;wasm.wasmPaths='/vision-v1/';
+ lib=loaded;return lib;
+}
 self.postMessage({workerReady:true});
 self.onmessage=async({data})=>{
  if(busy||!Number.isSafeInteger(data?.job)||!(data.file instanceof Blob)||
@@ -36,6 +38,8 @@ self.onmessage=async({data})=>{
     data.file.size<1||data.file.size>2_000_000){self.postMessage({job:data?.job,unavailable:true,reason:'unsupported input'});return;}
  busy=true;const job=data.job;
  try{
+  self.postMessage({stage:'loading browser runtime'});
+  const {pipeline,RawImage}=await library();
   if(!model)model=pipeline('zero-shot-image-classification','balgh-tinyclip', {dtype:'q8',device:'wasm'})
     .catch(e=>{model=null;throw e;});
   self.postMessage({stage:'decoding'});

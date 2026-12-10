@@ -16,6 +16,11 @@ try {
  page.on('console',m=>{if(m.type()==='error')console.error('Browser:',m.text());});
  page.on('response',r=>{if(r.status()>=400)console.error('Fixture asset status:',r.status(),new URL(r.url()).pathname);});
  page.on('request',request=>{if(!request.url().startsWith(home+'/'))remote.push(request.url());});
+ const workerCheck=await page.request.get(home+'/vision-v1/worker.js');
+ assert.equal(workerCheck.status(),200);
+ assert.match(workerCheck.headers()['content-type'],/javascript/);
+ assert.match(await workerCheck.text(),/workerReady/);
+ page.context().on('requestfailed',r=>console.error('Request failed:',new URL(r.url()).pathname,r.failure()?.errorText));
  await page.goto(home);
  const result=await page.evaluate(async()=>{
   const worker=new Worker('/vision-v1/worker.js',{type:'module'});
