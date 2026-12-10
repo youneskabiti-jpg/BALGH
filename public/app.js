@@ -15,6 +15,7 @@ const T=(ar,en)=>lang==='ar'?ar:en,$=s=>document.querySelector(s),A=s=>[...docum
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const tr=a=>Array.isArray(a)?a[lang==='ar'?0:1]:typeof a==='object'&&a?(a[lang]||a.en||a.ar||''):String(a||'');
 const num=n=>new Intl.NumberFormat(lang==='ar'?'ar-AE':'en-AE',{maximumFractionDigits:1}).format(Number(n)||0);
+data.other={name:['أخرى / اكتب يدويًا','Other / type manually'],threat:['مشكلة بيئية غير موجودة في القائمة','An environmental issue not listed'],solution:['صف المشكلة من مكان آمن. يمكنك الرجوع إلى تمّ لمعرفة الجهة المناسبة.','Describe the issue from a safe place. Use TAMM if you need help identifying the right service.'],agency:'tamm',priority:['غير محددة','Not specified']};
 const areas=[['Liwa','ليوا'],['Madinat Zayed','مدينة زايد'],['Mirfa','المرفأ'],['Ghayathi','غياثي'],['Ruwais','الرويس'],['Sila','السلع'],['Delma','دلما'],['Other','أخرى']];
 const areaName=v=>lang==='ar'?areas.find(([id])=>id===({'Zayed City':'Madinat Zayed','Al Mirfa':'Mirfa','Al Sila':'Sila'}[v]||v))?.[1]||v:v;
 const pageNames={home:['الرئيسية','Home'],report:['بلاغ جديد','Report'],track:['بلاغاتي','My reports'],near:['الجهات والحلول','Find help'],ideas:['المبادرات','Initiatives'],farm:['حاسبة المياه','Water calculator'],field:['قياس ميداني','Field check'],impact:['الأثر','Impact'],review:['المراجعة','Review']};
@@ -28,7 +29,7 @@ const input=(title,name,options='',value='')=>field(title,'<input name="'+esc(na
 const text=(title,name,options='',value='')=>field(title,'<textarea name="'+esc(name)+'" '+options+'>'+esc(value)+'</textarea>');
 const check=(name,title,required=false,value=false)=>'<label class="check"><input type="checkbox" name="'+esc(name)+'" '+(required?'required':'')+checked(value)+'><span>'+esc(title)+'</span></label>';
 const options=(items,value)=>items.map(([id,label])=>'<option value="'+esc(id)+'"'+chosen(id,value)+'>'+esc(label)+'</option>').join('');
-const cats=value=>options(Object.entries(data).map(([id,d])=>[id,tr(d.name)]),value);
+const cats=(value,allowOther=false)=>options(Object.entries(data).filter(([id])=>allowOther||id!=='other').map(([id,d])=>[id,tr(d.name)]),value);
 const areaOpts=value=>options(areas.map(([id,ar])=>[id,T(ar,id)]),value);
 const select=(title,name,choices,id='')=>field(title,'<select name="'+esc(name)+'" '+(id?'id="'+esc(id)+'"':'')+'>'+choices+'</select>');
 const plain=(ar,en)=>'<p class="empty">'+esc(T(ar,en))+'</p>';
@@ -76,7 +77,7 @@ function go(p,returning=false){if(!Object.hasOwn(pageNames,p))return;
  if(!returning&&page!==p){screenHistory.push(page);if(screenHistory.length>30)screenHistory.shift();}geoAttempt++;reportLoc=null;mapDraft.report=null;if(p!=='near')mapDraft.near=null;page=p;render();window.scrollTo(0,0);$('#app').focus({preventScroll:true});void load(p);}
 function guide(k){
  const v=data[k]||data.water;
- return '<div class="card guidance"><span class="tag">'+T('إرشاد مبني على قواعد، ليس تشخيصًا آليًا','Rule-based guidance, not AI diagnosis')+'</span><h3>'+esc(tr(v.name))+'</h3><p><strong>'+T('ما الذي نريد حمايته؟','What are we protecting?')+'</strong> '+esc(tr(v.threat))+'</p><p>'+esc(tr(v.solution))+'</p><div class="row">'+btn(T('ابحث عن جهة','Find a suitable service'),'data-near="'+esc(k)+'"','outline')+href(portal,'TAMM ↗')+'</div></div>';
+ return '<div class="card guidance"><span class="tag">'+T('إرشاد مبني على قواعد، ليس تشخيصًا آليًا','Rule-based guidance, not AI diagnosis')+'</span><h3>'+esc(tr(v.name))+'</h3><p><strong>'+T('ما الذي نريد حمايته؟','What are we protecting?')+'</strong> '+esc(tr(v.threat))+'</p><p>'+esc(tr(v.solution))+'</p><div class="row">'+(k==='other'?'':btn(T('ابحث عن جهة','Find a suitable service'),'data-near="'+esc(k)+'"','outline'))+href(portal,'TAMM ↗')+'</div></div>';
 }
 const photoExamples={
  water:['تسرّب من أنبوب على أرض رملية','A pipe leaking water onto sandy ground'],
@@ -93,7 +94,7 @@ function categoryPhoto(key){
 function home(){
  const panel='<section class="hero"><div><span class="eyebrow">TATWEER • AL DHAFRA • ENVIRONMENT</span><h1>'+T('كل بلاغ بداية حماية.','Every report starts protection.')+'</h1><p>'+T('أداة بسيطة لأهل الظفرة وزوارها: بلّغ بأمان، اعرف الجهة المناسبة، وتابع ما تغيّر بالدليل.','A simple tool for Al Dhafra residents and visitors: document safely, find the right service, and follow up with evidence.')+'</p><div class="row">'+btn(T('ابدأ بلاغًا','Start a report'),'data-go="report"')+btn(T('ابحث عن جهة مناسبة','Find the right service'),'data-go="near"','hero-secondary')+'</div><p class="hero-credit">'+'<a href="/photo-credits.html">'+T('صورة ليوا: حقوق الصورة','Liwa photo: credits')+'</a></p></div></section>';
  return panel+notice(T('BALGH نموذج هاكاثون مستقل. لا يرسل بلاغات تلقائيًا ولا يحلّ محل الجهات الرسمية. استخدم بيانات خيالية وصورًا توضيحية فقط في العرض.','BALGH is an independent hackathon demo. It does not send official reports or replace authorities. Use only fictional data and illustrative images in the demo.'))+
- '<h2>'+T('اختر المشكلة التي رأيتها','Choose the issue you noticed')+'</h2><div class="grid cards">'+Object.entries(data).map(([k,d])=>'<article class="card tile">'+categoryPhoto(k)+'<div class="inside"><h3>'+esc(tr(d.name))+'</h3><p>'+esc(tr(d.threat))+'</p>'+(k==='coast'?'<a class="small tile-credit" href="/photo-credits.html">'+T('حقوق الصورة','Photo credits')+'</a>':'')+btn(T('ابدأ من هنا','Start here'),'data-category="'+k+'"','outline')+'</div></article>').join('')+'</div><h2>'+T('شارك وتابع الأثر','Participate and follow progress')+'</h2><div class="grid">'+box(T('مبادرات خضراء','Green initiatives'),'<p>'+T('اقترح مبادرة أو صوّت طوعًا.','Propose an idea or vote voluntarily.')+'</p>'+btn(T('استكشف المبادرات','Explore initiatives'),'data-go="ideas"','outline'))+box(T('أدلة التقدم','Evidence of progress'),'<p>'+T('نتائج ذاتية ومراجعات منفصلة دون مبالغة.','Separate self-reported updates and reviewer outcomes.')+'</p>'+btn(T('عرض الأثر','View impact'),'data-go="impact"','outline'))+box(T('قياس ميداني بسيط','Simple field check'),'<p>'+T('عدّ القطع قبل وبعد من نفس نقطة التصوير.','Count before and after from the same photo point.')+'</p>'+btn(T('افتح بطاقة القياس','Open the field card'),'data-go="field"','outline'))+'</div>';
+ '<h2>'+T('اختر المشكلة التي رأيتها','Choose the issue you noticed')+'</h2><div class="grid cards">'+Object.entries(data).filter(([k])=>k!=='other').map(([k,d])=>'<article class="card tile">'+categoryPhoto(k)+'<div class="inside"><h3>'+esc(tr(d.name))+'</h3><p>'+esc(tr(d.threat))+'</p>'+(k==='coast'?'<a class="small tile-credit" href="/photo-credits.html">'+T('حقوق الصورة','Photo credits')+'</a>':'')+btn(T('ابدأ من هنا','Start here'),'data-category="'+k+'"','outline')+'</div></article>').join('')+'</div><h2>'+T('شارك وتابع الأثر','Participate and follow progress')+'</h2><div class="grid">'+box(T('مبادرات خضراء','Green initiatives'),'<p>'+T('اقترح مبادرة أو صوّت طوعًا.','Propose an idea or vote voluntarily.')+'</p>'+btn(T('استكشف المبادرات','Explore initiatives'),'data-go="ideas"','outline'))+box(T('أدلة التقدم','Evidence of progress'),'<p>'+T('نتائج ذاتية ومراجعات منفصلة دون مبالغة.','Separate self-reported updates and reviewer outcomes.')+'</p>'+btn(T('عرض الأثر','View impact'),'data-go="impact"','outline'))+box(T('قياس ميداني بسيط','Simple field check'),'<p>'+T('عدّ القطع قبل وبعد من نفس نقطة التصوير.','Count before and after from the same photo point.')+'</p>'+btn(T('افتح بطاقة القياس','Open the field card'),'data-go="field"','outline'))+'</div>';
 }
 function photoFields(prefix,required=true){
  return '<fieldset class="upload"><legend>'+T('إضافة صورة','Add a photo')+'</legend><p class="muted">'+T('استخدم صورة توضيحية لا تُظهر أشخاصًا أو لوحات أو مواقع حساسة. JPEG / PNG / WebP حتى 15 ميغابايت.','Use an illustrative image without people, plates or sensitive locations. JPEG / PNG / WebP, up to 15 MB.')+'</p><div class="photo-actions"><label class="pick"><span>'+T('رفع صورة','Upload a photo')+'</span><input type="file" name="'+prefix+'Upload" accept="image/jpeg,image/png,image/webp"></label><label class="pick"><span>'+T('التقاط بالكاميرا','Take a photo')+'</span><input type="file" name="'+prefix+'Camera" accept="image/jpeg,image/png,image/webp" capture="environment"></label></div><output class="photo-status" aria-live="polite">'+T('لم تُضف صورة بعد.','No photo added yet.')+'</output>'+check('photoConsent',T('أوافق على حفظ هذه الصورة داخل نموذج BALGH التجريبي.','I agree to store this photo inside the BALGH demo.'),required)+'</fieldset>';
@@ -108,6 +109,7 @@ function similarOwnReport(rows, draft, now=Date.now()){
  for(const row of rows){
   const p=row?.payload,t=Date.parse(row?.created);
   if(!ownReportId(row?.id)||row?.kind!=='report'||!['open','in_review'].includes(p?.status)||p.category!==draft.category||!Number.isFinite(t)||t>now||now-t>30*86400000)continue;
+  if(draft.category==='other'&&(!draft.manualType?.trim()||areaFold(draft.manualType)!==areaFold(p.manualType)))continue;
   if(valid(draft.location)&&p.locationConsent===true&&valid(p.location)){
    if(distance(draft.location,p.location)<=250)return row.id;
    continue;
@@ -119,8 +121,9 @@ function similarOwnReport(rows, draft, now=Date.now()){
 }
 function report(){
  return section('01 · BALGH',T('سجّل بلاغًا بيئيًا','Create an environmental report'),T('اختر الفئة والمنطقة، وأضف صورة توضيحية فقط. تبقى الإحداثيات اختيارية وخاصة.','Choose the issue and area, and add an illustrative photo. Precise location is optional and private.'))+
- '<div class="split"><form id="reportForm" class="panel">'+select(T('نوع المشكلة','Issue type'),'category',cats(selected),'cat')+
- input(T('عنوان البلاغ','Report title'),'title','required maxlength="120"',reportDraft.title)+select(T('المنطقة من القائمة','Area from list'),'area',areaOpts(reportDraft.area))+
+ '<div class="split"><form id="reportForm" class="panel">'+select(T('نوع المشكلة','Issue type'),'category',cats(selected,true),'cat')+
+ '<div id="manualTypeWrap"'+(selected==='other'?'':' hidden')+'>'+input(T('اكتب نوع المشكلة','Type the issue'),'manualType','maxlength="80" id="reportManualType" autocomplete="off"'+(selected==='other'?' required':''),reportDraft.manualType)+'</div>'+
+ input(T('عنوان البلاغ','Report title'),'title','required maxlength="120"',reportDraft.title)+select(T('المنطقة من القائمة','Area from list'),'area',options(areas.map(([id,ar])=>[id,id==='Other'?T('أخرى / اكتب يدويًا','Other / type manually'):T(ar,id)]),reportDraft.area),'reportAreaSelect')+
  input(T('أو اكتب اسم المنطقة يدويًا','Or enter the area manually'),'areaManual','maxlength="80" id="reportAreaManual" autocomplete="off"',reportDraft.areaManual)+
  '<p class="small">'+T('يكفي اسم الحي أو المنطقة، مثل ديرة أو ليوا. تقدر تذكر معلمًا عامًا قريبًا في خانة الوصف. لا تكتب عنوان منزل أو إحداثيات.','You can mention a nearby public landmark in the description. Do not enter a home address or coordinates.')+'</p>'+
  text(T('الوصف','Description'),'description','required maxlength="1500"',reportDraft.description)+photoFields('before')+
@@ -182,7 +185,7 @@ function reportCard(r,review=false){
   update='<details class="panel-disclosure"><summary>'+T('أضف دليل المعالجة','Add resolution evidence')+'</summary><form data-resolve="'+id+'" class="subform">'+
    text(T('ماذا تغيّر؟','What changed?'),'note','required maxlength="1000"',afterDraft.get(r.id)||'')+photoFields('after')+'<button type="submit">'+T('وثّق المعالجة ذاتيًا','Document resolution')+'</button></form></details>';
  }
- return '<article class="card report-card"'+(!review&&ownReportId(r.id)?' id="my-report-'+r.id+'" tabindex="-1"':'')+'><div class="row"><span class="tag">'+esc(statusToText(p.status))+'</span><span class="tag neutral">'+esc(evidenceLabel(p))+'</span></div><h3>'+esc(p.title)+'</h3><p class="small">'+esc(p.manualArea||areaName(p.area))+' • '+esc(String(r.created||'').slice(0,10))+' • '+id.slice(0,8)+'</p><p>'+esc(p.description)+'</p>'+photoPair(p)+(p.note?'<p class="note">'+esc(p.note)+'</p>':'')+update+handoff+privacy+(!review?'<p>'+btn(T('حذف البلاغ','Delete report'),'data-delete-report="'+id+'"','outline')+'</p>':'')+(!review&&/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(r.id)?sharePanel('share-'+r.id,shareSummary(r)):'')+'</article>';
+ return '<article class="card report-card"'+(!review&&ownReportId(r.id)?' id="my-report-'+r.id+'" tabindex="-1"':'')+'><div class="row"><span class="tag">'+esc(statusToText(p.status))+'</span><span class="tag neutral">'+esc(evidenceLabel(p))+'</span></div><h3>'+esc(p.title)+'</h3><p class="small">'+esc(p.manualArea||areaName(p.area))+' • '+esc(String(r.created||'').slice(0,10))+' • '+id.slice(0,8)+'</p><p>'+(p.manualType&&!review?'<strong>'+esc(T('نوع المشكلة: ','Issue type: ')+p.manualType)+'</strong><br>':'')+esc(p.description)+'</p>'+photoPair(p)+(p.note?'<p class="note">'+esc(p.note)+'</p>':'')+update+handoff+privacy+(!review?'<p>'+btn(T('حذف البلاغ','Delete report'),'data-delete-report="'+id+'"','outline')+'</p>':'')+(!review&&/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(r.id)?sharePanel('share-'+r.id,shareSummary(r)):'')+'</article>';
 }
 function track(){
  const rs=records.filter(r=>r.kind==='report');
@@ -390,7 +393,7 @@ function geo(){
 }
 function syncReport(){
  const f=$('#reportForm');if(!f)return;
- reportDraft={title:f.elements.title.value,area:f.elements.area.value,areaManual:f.elements.areaManual?.value||'',description:f.elements.description.value};
+ reportDraft={manualType:f.elements.manualType?.value||'',title:f.elements.title.value,area:f.elements.area.value,areaManual:f.elements.areaManual?.value||'',description:f.elements.description.value};
 }
 function readImage(file){
  return new Promise((resolve,reject)=>{
@@ -432,7 +435,12 @@ function geostate(message){const s=$('#gpsStatus');if(s)s.textContent=message;}
 document.addEventListener('change',e=>{
  const el=e.target,f=el.form;
  if(f?.id==='reportForm'&&['category','area','locationConsent'].includes(el.name)){const out=$('#ownSimilar');if(out)out.textContent='';}
- if(el.id==='cat'){selected=Object.hasOwn(data,el.value)?el.value:'water';$('#guidance').innerHTML=guide(selected);}
+ if(el.id==='cat'){
+  selected=Object.hasOwn(data,el.value)?el.value:'water';
+  const manual=$('#reportManualType'),wrap=$('#manualTypeWrap');if(manual&&wrap){wrap.hidden=selected!=='other';manual.required=selected==='other';if(selected==='other')manual.focus();}
+  $('#guidance').innerHTML=guide(selected);
+ }
+ if(el.id==='reportAreaSelect'&&el.value==='Other')$('#reportAreaManual')?.focus();
  if(el.id==='nearCat'){selected=Object.hasOwn(data,el.value)?el.value:'water';render();$('#nearCat')?.focus();}
  if(f?.id==='reportForm'&&el.name==='locationConsent'){
   geoAttempt++;$('#gps').disabled=!el.checked;
@@ -447,7 +455,7 @@ document.addEventListener('change',e=>{
 });
 document.addEventListener('input',e=>{
  const f=e.target.form;if(f?.id==='reportForm'&&['title','description','area','areaManual'].includes(e.target.name))syncReport();
- if(f?.id==='reportForm'&&e.target.name==='areaManual'){const out=$('#ownSimilar');if(out)out.textContent='';}
+ if(f?.id==='reportForm'&&['areaManual','manualType'].includes(e.target.name)){const out=$('#ownSimilar');if(out)out.textContent='';}
  if(f?.id==='waterForm'){
   const a=f.elements.baseline.value,b=f.elements.current.value;
   $('#waterDiff').textContent=a&&b?T('الفارق التقريبي: ','Difference: ')+num(Number(a)-Number(b))+' L':T('أدخل القراءتين لحساب الفارق.','Enter both readings to calculate the difference.');
@@ -467,10 +475,10 @@ document.addEventListener('click',async e=>{
  }
  if(d.ownSimilar){
   const form=b.form,out=$('#ownSimilar');if(page!=='report'||form?.id!=='reportForm'||!out)return;
-  const draft={category:form.elements.category.value,area:form.elements.area.value,manualArea:form.elements.areaManual?.value,
+  const draft={category:form.elements.category.value,area:form.elements.area.value,manualArea:form.elements.areaManual?.value,manualType:form.elements.manualType?.value,
    location:form.elements.locationConsent.checked?reportLoc:null};
   const stillCurrent=()=>page==='report'&&$('#reportForm')===form&&form.elements.category.value===draft.category
-   &&form.elements.area.value===draft.area&&form.elements.areaManual?.value===draft.manualArea
+   &&form.elements.area.value===draft.area&&form.elements.areaManual?.value===draft.manualArea&&form.elements.manualType?.value===draft.manualType
    &&(form.elements.locationConsent.checked?reportLoc:null)===draft.location;
   b.disabled=true;out.textContent=T('جاري التحقق من بلاغاتك الخاصة…','Checking your private reports…');
   try{
@@ -586,6 +594,7 @@ document.addEventListener('submit',async e=>{
    const payload={kind,title:get('title'),area:get('area'),description:get('description'),category:kind==='water'?'farm':get('category')};
    if(kind==='report'){
     if(get('areaManual').trim())payload.manualArea=get('areaManual').trim();
+    if(payload.category==='other')payload.manualType=get('manualType').trim();
     if(!fd.has('photoConsent'))throw Error(T('وافق على حفظ الصورة أولًا.','Consent to storing the photo first.'));
     payload.photoConsent=true;payload.evidence='self_reported';payload.before=await photo(fileFor(form,'before'));
     payload.reviewConsent=fd.has('reviewConsent');

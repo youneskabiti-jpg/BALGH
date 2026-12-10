@@ -166,3 +166,16 @@ test('road and public-space litter is independent of campsite litter',async t=>{
  assert.equal(stats.categories.find(r=>r.category==='roads').reports,1);
  assert.equal(stats.categories.find(r=>r.category==='camp').reports,1);
 });
+
+test('other requires a typed label and keeps it private',async t=>{
+ const base=await running(t,{BALGH_REVIEWER_USERNAME:'demo-reviewer',BALGH_REVIEWER_PASSWORD:testPass});
+ const owner=client(base), reviewer=client(base), stranger=client(base);
+ const trial={kind:'report',category:'other',title:'Custom synthetic issue',description:'Illustrative fixture',area:'Other',manualArea:'Fictional field',photoConsent:true,before:png,reviewConsent:true};
+ await owner('/api/records','POST',trial,400);
+ const saved=await owner('/api/records','POST',{...trial,manualType:'Dust accumulation'},201);
+ assert.equal((await owner('/api/records')).find(r=>r.id===saved.id).payload.manualType,'Dust accumulation');
+ assert.equal((await stranger('/api/records')).length,0);
+ await reviewer('/api/reviewer/login','POST',{username:'demo-reviewer',password:testPass});
+ const staff=await reviewer('/api/reviewer/cases/'+saved.id);
+ assert.equal(staff.case.payload.manualType,undefined);
+});

@@ -40,6 +40,14 @@ try {
  const nav=p=>page.locator('#nav [data-go="'+p+'"]').click();
  await nav('report');
  const form=page.locator('#reportForm');
+ await form.locator('#cat').selectOption('other');
+ await page.waitForFunction(()=>document.activeElement?.id==='reportManualType');
+ assert.equal(await form.locator('#reportManualType').getAttribute('required'),'');
+ await form.locator('#reportManualType').fill('Unexpected environmental issue');
+ await form.locator('#reportAreaSelect').selectOption('Other');
+ await page.waitForFunction(()=>document.activeElement?.id==='reportAreaManual');
+ await form.locator('#cat').selectOption('water');
+ assert.ok(await form.locator('#manualTypeWrap').isHidden());
  await form.locator('[name=locationConsent]').check();
  await form.locator('#gps').click();
  await page.waitForFunction(()=>document.activeElement?.id==='reportAreaManual');

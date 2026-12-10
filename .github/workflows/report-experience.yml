@@ -1,7 +1,7 @@
 name: BALGH public spaces verification
 on:
   push:
-    branches: [road-cleanliness-beta]
+    branches: [manual-report-type-beta]
   workflow_dispatch:
 permissions:
   contents: read

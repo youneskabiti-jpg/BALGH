@@ -7,7 +7,7 @@ import {openStore} from './lib/database.mjs';
 import {cleanPhoto} from './lib/photo.mjs';
 
 const root=dirname(fileURLToPath(import.meta.url));
-const categories=['water','coast','farm','wildlife','camp','roads','supply'];
+const categories=['water','coast','farm','wildlife','camp','roads','supply','other'];
 const caseStates=new Set(['open','in_review','resolved','rejected']);
 const kinds=new Set(['report','idea','water']);
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png','.webp':'image/webp','.jpg':'image/jpeg'};
@@ -82,7 +82,7 @@ function privatePayload(row){
 function record(row,staff=false,summary=false){
  const p=privatePayload(row);
  if(staff){
-  delete p.location;delete p.locationConsent;delete p.manualArea;
+  delete p.location;delete p.locationConsent;delete p.manualArea;delete p.manualType;
   if(summary){
    p.hasBefore=Boolean(p.before);p.hasAfter=Boolean(p.after);
    delete p.before;delete p.after;
@@ -133,7 +133,9 @@ async function pointsFor(db,owner){
 }
 function recordPayload(a){
  if(!kinds.has(a.kind)||!categories.includes(a.category)||!str(a.title,120))fail(400,'Invalid record.');
+ if(a.category==='other'&&(a.kind!=='report'||!str(a.manualType,80)))fail(400,'A custom issue type is required.');
  const p={title:str(a.title,120),description:str(a.description,1500),category:a.category,area:str(a.area,80),status:'open',demo:true,evidence:'self_reported'};
+ if(a.category==='other')p.manualType=str(a.manualType,80);
  if(a.kind==='report'&&str(a.manualArea,80))p.manualArea=str(a.manualArea,80);
  if(a.before){
   if(a.photoConsent!==true)fail(400,'Photo permission is required.');
