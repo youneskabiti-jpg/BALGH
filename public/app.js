@@ -61,7 +61,19 @@ async function load(p){
   if(version===loadCount&&page===p&&['review','ideas','impact','near'].includes(p))render();
  }catch(e){if(version!==loadCount)return;if(p==='near'){dirStatus=T('تعذّر تحميل الدليل المعتمد. استخدم TAMM كبديل.','Verified directory unavailable. Use TAMM as a fallback.');render();}else toast(errText(e,'تعذّر تحميل البيانات.','Could not load data.'),true);}
 }
-function go(p){if(!Object.hasOwn(pageNames,p))return;geoAttempt++;reportLoc=null;mapDraft.report=null;if(p!=='near')mapDraft.near=null;page=p;render();window.scrollTo(0,0);$('#app').focus({preventScroll:true});void load(p);}
+const screenHistory=[];
+function backInApp(){
+ const previous=screenHistory.at(-1);
+ if(!previous)return;
+ if(page==='report'){
+  const draft=$('#reportForm');
+  if(draft&&fileFor(draft,'before')&&!window.confirm(T('إذا رجعت ستبقى كتابة البلاغ، لكن عليك اختيار الصورة من جديد. هل ترجع؟','Going back keeps your report text, but you must reselect the photo. Go back?')))return;
+  syncReport();
+ }
+ screenHistory.pop();go(previous,true);
+}
+function go(p,returning=false){if(!Object.hasOwn(pageNames,p))return;
+ if(!returning&&page!==p){screenHistory.push(page);if(screenHistory.length>30)screenHistory.shift();}geoAttempt++;reportLoc=null;mapDraft.report=null;if(p!=='near')mapDraft.near=null;page=p;render();window.scrollTo(0,0);$('#app').focus({preventScroll:true});void load(p);}
 function guide(k){
  const v=data[k]||data.water;
  return '<div class="card guidance"><span class="tag">'+T('إرشاد مبني على قواعد، ليس تشخيصًا آليًا','Rule-based guidance, not AI diagnosis')+'</span><h3>'+esc(tr(v.name))+'</h3><p><strong>'+T('ما الذي نريد حمايته؟','What are we protecting?')+'</strong> '+esc(tr(v.threat))+'</p><p>'+esc(tr(v.solution))+'</p><div class="row">'+btn(T('ابحث عن جهة','Find a suitable service'),'data-near="'+esc(k)+'"','outline')+href(portal,'TAMM ↗')+'</div></div>';
@@ -301,7 +313,7 @@ function render(){
  $('#skip').textContent=T('تخطّ إلى المحتوى','Skip to content');
  $('#nav').setAttribute('aria-label',T('القائمة الرئيسية','Main navigation'));
  $('#nav').innerHTML=Object.entries(pageNames).map(([k,label])=>btn(tr(label),'data-go="'+k+'"'+(page===k?' aria-current="page"':''),page===k?'active':'')).join('');
- const views={home,report,track,near,ideas,farm,field:fieldCheck,impact,review};$('#app').innerHTML=views[page]();
+ const views={home,report,track,near,ideas,farm,field:fieldCheck,impact,review};$('#app').innerHTML=(screenHistory.length?'<div class="app-back">'+btn(T('رجوع →','← Back'),'data-app-back="1"','outline')+'</div>':'')+views[page]();
  $('#footer').innerHTML='<span>'+T('BALGH · مشروع مستقل · لا ارتباط حكومي رسمي','BALGH · Independent project · No official government integration')+'</span><button type="button" id="install" class="outline small">'+T('تثبيت التطبيق','Install app')+'</button>';
  updateInstall();
 }
@@ -477,6 +489,7 @@ document.addEventListener('click',async e=>{
   if(page!=='report'||!ownReportId(id)||!records.some(r=>r.id===id&&r.kind==='report'))return;
   go('track');const card=$('#my-report-'+id);card?.focus({preventScroll:true});card?.scrollIntoView({block:'start'});return;
  }
+ if(d.appBack)return backInApp();
  if(d.go)return go(d.go);
  if(d.category&&Object.hasOwn(data,d.category)){selected=d.category;return go('report');}
  if(d.near&&Object.hasOwn(data,d.near)){selected=d.near;audience='all';return go('near');}

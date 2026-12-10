@@ -26,7 +26,13 @@ try {
  assert.equal(await page.getByText('مثال توضيحي مولّد',{exact:true}).count(),6);
  await page.locator('[data-category=roads]').click();
  assert.equal(await page.locator('#cat').inputValue(),'roads');
- await page.locator('#nav [data-go=home]').click();
+
+ await page.locator('#reportForm [name=title]').fill('Draft kept on back');
+ await page.locator('[data-app-back]').click();
+ await page.locator('[data-category=roads]').waitFor();
+ await page.locator('[data-category=roads]').click();
+ assert.equal(await page.locator('#reportForm [name=title]').inputValue(),'Draft kept on back');
+ await page.locator('[data-app-back]').click();
  await page.locator('#lang').click();
  assert.equal(await page.getByText('AI-generated illustration',{exact:true}).count(),6);
 
