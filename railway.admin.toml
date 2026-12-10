@@ -1,0 +1,8 @@
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile.admin"
+
+[deploy]
+healthcheckPath = "/health"
+healthcheckTimeout = 90
+restartPolicyType = "ON_FAILURE"
