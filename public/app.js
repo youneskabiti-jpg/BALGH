@@ -90,6 +90,31 @@ function photoPair(p){
 function evidenceLabel(p){
  return p.evidence==='verified'?T('مراجَع داخل BALGH، ليس اعتمادًا حكوميًا','Verified within BALGH, not a government finding'):T('توثيق ذاتي غير متحقق','Self-reported, not verified');
 }
+function shareSummary(r){
+ if(!r)return [
+  T('بلّغ | بطاقة قياس تجريبية','BALGH | Demo field measurement'),
+  T('قياس ذاتي غير مراجَع. لا يثبت أثرًا ميدانيًا.','Self-reported, unreviewed measurement. It does not verify field impact.'),
+  T('القطع قبل / بعد: ','Pieces before / after: ')+fieldDraft.before+' / '+fieldDraft.after,
+  T('فرق العدّ (قبل ناقص بعد): ','Count difference (before minus after): ')+(fieldDraft.before-fieldDraft.after),
+  ...(fieldDraft.net===null?[]:[T('صافي الوزن (كغ): ','Net weight (kg): ')+fieldDraft.net]),
+  T('أفاد المبلّغ أن المقارنة لنفس المساحة وزاوية التصوير.','The reporter indicated the same area and camera angle were used.')
+ ].join('\n');
+ const p=r.payload||r;
+ return [
+  T('بلّغ | ملخص بلاغ تجريبي','BALGH | Demo report summary'),
+  T('المرجع المختصر: ','Short reference: ')+r.id.slice(0,8),
+  T('نوع المشكلة: ','Issue type: ')+(Object.hasOwn(data,p.category)?tr(data[p.category].name):T('غير محدد','Not specified')),
+  T('الحالة: ','Status: ')+statusToText(p.status),
+  T('الدليل: ','Evidence: ')+evidenceLabel(p),
+  T('لا يتضمن صورًا أو موقعًا أو وصفًا خاصًا، وليس بلاغًا رسميًا.','No images, location or private narrative. This is not an official report.')
+ ].join('\n');
+}
+function sharePanel(key,summary){
+ return '<details class="panel-disclosure"><summary>'+T('اعرض ملخصًا للمشاركة','Preview shareable summary')+'</summary>'+
+  '<p class="small">'+T('بدون أسماء أو صور أو موقع. النسخ لا يرسل شيئًا.','No names, images or location. Copying does not send anything.')+'</p>'+
+  '<label class="field"><span>'+T('نص الملخص','Summary text')+'</span><textarea readonly rows="7" id="'+esc(key)+'">'+esc(summary)+'</textarea></label>'+
+  btn(T('انسخ الملخص','Copy summary'),'data-copy-summary="'+esc(key)+'"','outline')+'</details>';
+}
 function reportCard(r,review=false){
  const p=r.payload||r, id=esc(r.id);
  const revokeOptions=review?[]:[
@@ -108,7 +133,7 @@ function reportCard(r,review=false){
   update='<details class="panel-disclosure"><summary>'+T('أضف دليل المعالجة','Add resolution evidence')+'</summary><form data-resolve="'+id+'" class="subform">'+
    text(T('ماذا تغيّر؟','What changed?'),'note','required maxlength="1000"',afterDraft.get(r.id)||'')+photoFields('after')+'<button type="submit">'+T('وثّق المعالجة ذاتيًا','Document resolution')+'</button></form></details>';
  }
- return '<article class="card report-card"><div class="row"><span class="tag">'+esc(statusToText(p.status))+'</span><span class="tag neutral">'+esc(evidenceLabel(p))+'</span></div><h3>'+esc(p.title)+'</h3><p class="small">'+esc(areaName(p.area))+' • '+esc(String(r.created||'').slice(0,10))+' • '+id.slice(0,8)+'</p><p>'+esc(p.description)+'</p>'+photoPair(p)+(p.note?'<p class="note">'+esc(p.note)+'</p>':'')+update+privacy+'</article>';
+ return '<article class="card report-card"><div class="row"><span class="tag">'+esc(statusToText(p.status))+'</span><span class="tag neutral">'+esc(evidenceLabel(p))+'</span></div><h3>'+esc(p.title)+'</h3><p class="small">'+esc(areaName(p.area))+' • '+esc(String(r.created||'').slice(0,10))+' • '+id.slice(0,8)+'</p><p>'+esc(p.description)+'</p>'+photoPair(p)+(p.note?'<p class="note">'+esc(p.note)+'</p>':'')+update+privacy+(!review&&/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(r.id)?sharePanel('share-'+r.id,shareSummary(r)):'')+'</article>';
 }
 function track(){
  const rs=records.filter(r=>r.kind==='report');
@@ -158,7 +183,7 @@ function farm(){
  '<div class="grid">'+vals.map(r=>box(r.payload.title,'<div class="stat">'+num(r.payload.baseline-r.payload.current)+' L</div><p>'+T('فارق مُبلّغ عنه ذاتيًا','Self-reported difference')+'</p><p>'+esc(r.payload.description)+'</p>')).join('')+'</div>';
 }
 function fieldCheck(){
- const result=fieldDraft?'<div class="field-result panel" id="fieldResult" tabindex="-1"><span class="tag neutral">'+T('مسودة ذاتية غير مراجَعة','Self-reported draft, not verified')+'</span><h2>'+T('مسودة الدليل القابلة للإرفاق','Evidence draft you can attach')+'</h2><p>'+T('عدد القطع المرئية قبل / بعد: ','Visible pieces before / after: ')+num(fieldDraft.before)+' / '+num(fieldDraft.after)+'</p><p>'+T('الفارق في العدّ: ','Count difference: ')+num(fieldDraft.before-fieldDraft.after)+'</p>'+(fieldDraft.net===null?'':'<p>'+T('صافي وزن المخلفات العادية: ','Net ordinary litter weight: ')+num(fieldDraft.net)+' kg</p>')+'<p class="small">'+T('لا يمثل فرق العدّ أثرًا مؤكدًا. اختلاف زاوية التصوير أو المساحة يضعف المقارنة.','The count difference is not a verified impact. A changed photo angle or area weakens comparison.')+'</p><div class="row">'+btn(T('انقل المسودة إلى البلاغ','Use in a report'),'data-field-attach="1"')+btn(T('اطبع بطاقة القياس','Print field sheet'),'data-field-print="1"','outline')+'</div></div>':'';
+ const result=fieldDraft?'<div class="field-result panel" id="fieldResult" tabindex="-1"><span class="tag neutral">'+T('مسودة ذاتية غير مراجَعة','Self-reported draft, not verified')+'</span><h2>'+T('مسودة الدليل القابلة للإرفاق','Evidence draft you can attach')+'</h2><p>'+T('عدد القطع المرئية قبل / بعد: ','Visible pieces before / after: ')+num(fieldDraft.before)+' / '+num(fieldDraft.after)+'</p><p>'+T('الفارق في العدّ: ','Count difference: ')+num(fieldDraft.before-fieldDraft.after)+'</p>'+(fieldDraft.net===null?'':'<p>'+T('صافي وزن المخلفات العادية: ','Net ordinary litter weight: ')+num(fieldDraft.net)+' kg</p>')+'<p class="small">'+T('لا يمثل فرق العدّ أثرًا مؤكدًا. اختلاف زاوية التصوير أو المساحة يضعف المقارنة.','The count difference is not a verified impact. A changed photo angle or area weakens comparison.')+'</p><div class="row">'+btn(T('انقل المسودة إلى البلاغ','Use in a report'),'data-field-attach="1"')+btn(T('اطبع بطاقة القياس','Print field sheet'),'data-field-print="1"','outline')+'</div>'+sharePanel('share-field',shareSummary())+'</div>':'';
  return '<section class="field-page">'+section('FIELD · BALGH',T('بطاقة دليل ميداني','Field evidence card'),T('اختبار مبسّط للمخلفات العادية فقط، دون إرسال أو حفظ تلقائي.','A simple check for ordinary litter only, with no automatic save or submission.'))+
  notice(T('لا تلمس الأجهزة أو المخلفات الحادة أو المواد المجهولة. لا تدخل الطرق أو المياه أو المواقع المحمية. اكتفِ بالتوثيق من مكان آمن وأبلغ الجهة المختصة.','Do not handle sharp, powered or unknown waste. Avoid roads, water and protected areas. Observe safely and notify the appropriate authority.'))+
  '<ol class="field-checklist"><li>'+T('اختر نقطة تصوير آمنة وحدودًا واضحة للمساحة.','Choose a safe photo point and mark the same visible area.')+'</li><li>'+T('التقط صورة قبل وبعد من نفس النقطة والزاوية، دون إظهار أشخاص أو لوحات.','Use the same point and angle before and after, without people or number plates.')+'</li><li>'+T('عدّ القطع المرئية، وإذا وزنت مخلفات عادية، اطرح وزن الوعاء الفارغ.','Count visible pieces. If you weigh ordinary litter, subtract the empty container weight.')+'</li></ol>'+
@@ -280,6 +305,13 @@ document.addEventListener('click',async e=>{
  if(d.near&&Object.hasOwn(data,d.near)){selected=d.near;audience='all';return go('near');}
  if(d.audience&&Object.hasOwn(audiences,d.audience)){audience=d.audience;if(!audiences[audience].cats.includes(selected))selected=audiences[audience].cats[0];render();$('[data-audience="'+audience+'"]')?.focus();return;}
  if(d.clearloc){nearLoc=null;nearError='';render();return;}
+ if(d.copySummary){
+  if(!/^share-(?:field|[0-9a-f-]{36})$/i.test(d.copySummary))return;
+  const el=$('#'+d.copySummary);if(!el||typeof el.value!=='string')return;
+  try{await navigator.clipboard.writeText(el.value);toast(T('نُسخ الملخص. لم يُرسل شيء.','Summary copied. Nothing was sent.'));}
+  catch{el.focus();el.select?.();toast(T('حددتُ النص. انسخه من قائمة الهاتف أو لوحة المفاتيح.','Text selected. Copy it using your device.'));}
+  return;
+ }
  if(d.fieldPrint)return window.print();
  if(d.fieldAttach&&fieldDraft){
   const m=fieldDraft, counts=T('بطاقة القياس الذاتي: ','Self-reported field draft: ')+m.before+' → '+m.after+T(' قطعة مرئية؛ نفس المساحة والزاوية.',' visible pieces; same area and angle.');
