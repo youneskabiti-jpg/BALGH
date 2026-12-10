@@ -111,6 +111,17 @@ function contact(form){
  if(!/^\+[1-9]\d{7,14}$/.test(phone))throw new Error(T('أدخل رقمًا دوليًا يبدأ بـ + ورمز الدولة.','Enter an international phone number beginning with + and its country code.'));
  return {email,phone};
 }
+function signInPassword(){
+ const field=input(T('كلمة المرور','Password'),'password','password',{autocomplete:'current-password',required:true,maxlength:180});
+ const control=field.querySelector('input');
+ const toggle=button(T('أظهر كلمة المرور','Show password'),()=>{
+  const showing=control.type==='password';control.type=showing?'text':'password';
+  toggle.textContent=showing?T('أخفِ كلمة المرور','Hide password'):T('أظهر كلمة المرور','Show password');
+  toggle.setAttribute('aria-pressed',String(showing));
+ });
+ toggle.setAttribute('aria-pressed','false');
+ return [field,row(toggle)];
+}
 const login=()=>panel([
  h2(T('تسجيل دخول الموظفين','Staff sign-in')),
  p(T('بوابة خاصة للموظفين والجهات المصرّح لها. البلاغات العامة لا تتطلب حسابًا.','Restricted to authorized staff and organizations. Members of the public do not need an account to report.'),'muted'),
@@ -122,8 +133,9 @@ const login=()=>panel([
   await choose(ownerEmailToken&&person()?.role==='owner'?'account':'dashboard',false);
  },
  input(T('البريد الإلكتروني أو اسم المستخدم','Email or username'),'username','text',{autocomplete:'username',required:true,maxlength:254}),
- input(T('كلمة المرور','Password'),'password','password',{autocomplete:'current-password',required:true,maxlength:180}),
+ signInPassword(),
  input(T('رمز التحقق من تطبيق المصادقة','Code from your authenticator'),'code','text',{autocomplete:'one-time-code',inputmode:'numeric',pattern:'[0-9]{6}',maxlength:6,required:true}),
+ p(T('أول مرة؟ افتح رابط الدعوة الخاص. للدخول لاحقًا استخدم نفس الحساب ورمز تطبيق المصادقة الحالي.','First time? Open your private invitation link. To return, use the same account and your current authenticator code.'),'muted'),
  submit(T('دخول آمن','Sign in'))),
  p(node('a',{href:'/track'},T('متابعة بلاغ للجمهور','Public report tracking')),'muted'),
  p(node('a',{href:'/preview'},T('معاينة الإدارة بدون حساب (بيانات وهمية)','Preview admin without signing in (fictional data)')),'muted')
@@ -280,7 +292,21 @@ async function mapView(){
   panel(pts.length?[mapScatter(pts),node('ol',{className:'list'},pts.map((x,i)=>node('li',{},node('strong',{},i+1+'. '+(x.reference||x.id||'—')),p(node('bdi',{dir:'ltr'},x.lat.toFixed(6)+', '+x.lon.toFixed(6))),button(T('افتح البلاغ','Open report'),async()=>{section='reports';await showReport(uid(x.id));}))))]:empty()));
 }
 function permFields(current=[]){
- return node('fieldset',{},node('legend',{},T('الصلاحيات المستقلة','Independent permissions')),Object.entries(guards).map(([id,name])=>check(local(name),'permission',id,asList(current).includes(id))));
+ const groups=[
+  [T('المشاهدة','Viewing'),['viewReports','viewPhotos','viewExactGps']],
+  [T('التعامل مع البلاغات','Handling reports'),['replyToReporter','addInternalComments','uploadAfterPhotos','assignReports','changeReportStatus','closeReports']],
+  [T('إدارة الفريق','Team administration'),['addStaff','managePermissions']]
+ ];
+ const count=node('p',{className:'muted','aria-live':'polite'});
+ const blocks=groups.map(([label,keys])=>node('div',{},node('strong',{},label),keys.map(id=>check(local(guards[id]),'permission',id,asList(current).includes(id)))));
+ const fieldset=node('fieldset',{},node('legend',{},T('الصلاحيات المستقلة','Independent permissions')),count,blocks);
+ const tally=()=>{
+  const n=fieldset.querySelectorAll('input:checked').length;
+  count.textContent=T('الصلاحيات المحددة: '+n+' من '+Object.keys(guards).length,n+' of '+Object.keys(guards).length+' permissions selected');
+ };
+ fieldset.addEventListener('change',tally);
+ tally();
+ return fieldset;
 }
 const csv=v=>[...new Set(String(v??'').split(/[,،\n]+/).map(x=>x.trim()).filter(Boolean))];
 const scopes=x=>node('div',{className:'two'},
@@ -320,7 +346,9 @@ function inviteForm(organizations){
   areas:csv(f.get('areas')),categories:csv(f.get('categories')),permissions:f.getAll('permission')};
  const username=String(f.get('username')??'').trim();if(username)body.username=username;
  if(f.get('organizationId'))body.organizationId=f.get('organizationId');
- result.replaceChildren();result.append(inviteOutput(await api('/staff/invites',{body})));
+ if(!body.name)throw new Error(T('اكتب اسم الموظف.','Enter the staff member’s name.'));
+  if(body.role!=='staff'&&!body.organizationId)throw new Error(T('اختر الجهة المعتمدة لهذا الدور.','Choose the approved organization for this role.'));
+  result.replaceChildren();result.append(inviteOutput(await api('/staff/invites',{body})));
  },
  emailField(),phoneField(),
  input(T('اسم المستخدم (اختياري)','Username (optional)'),'username','text',{autocomplete:'off',maxlength:120}),
@@ -341,7 +369,7 @@ function editStaff(x){
 async function staffView(){
  const d=await api('/staff');
  return node('div',{className:'stack'},title(T('الفريق والصلاحيات','Staff & permissions'),T('امنح فقط ما يحتاجه كل شخص لأداء مهمته. الجهة والدور لا يُغيران من هنا.','Grant only the access each person needs. Organization and role are not editable here.')),
-  has('addStaff')?panel([h2(T('دعوة خاصة','Private invitation')),inviteForm(asList(d.organizations))]):null,
+  has('addStaff')?panel([h2(T('دعوة خاصة','Private invitation')),p(T('أدخل بيانات الموظف وحدد صلاحياته. لا تُمنح أي صلاحية تلقائيًا. صندوق الدعوات هنا تجريبي ولا يرسل بريدًا حقيقيًا.','Enter staff details and select their permissions. Nothing is granted by default. This test outbox does not send real email.'),'muted'),inviteForm(asList(d.organizations))]):null,
   panel([h2(T('الحسابات','Accounts')),list(asList(d.staff),x=>[
    node('strong',{},x.name||x.username),p([node('bdi',{},x.username||''),' · ',roleLabel(x.role)],'muted'),badge(x.status),
    has('managePermissions')&&x.role!=='owner'&&x.id!==person()?.id&&['active','suspended'].includes(x.status)?editStaff(x):null,
