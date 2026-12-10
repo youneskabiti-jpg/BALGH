@@ -412,7 +412,7 @@ function render(){
  $('#nav').setAttribute('aria-label',T('القائمة الرئيسية','Main navigation'));
  $('#nav').innerHTML=Object.entries(pageNames).map(([k,label])=>btn(tr(label),'data-go="'+k+'"'+(page===k?' aria-current="page"':''),page===k?'active':'')).join('');
  const views={home,report,track,near,ideas,farm,field:fieldCheck,impact,review};$('#app').innerHTML=(screenHistory.length?'<div class="app-back">'+btn(T('رجوع →','← Back'),'data-app-back="1"','outline')+'</div>':'')+views[page]();
- $('#footer').innerHTML='<span>'+T('BALGH · مشروع مستقل · لا ارتباط حكومي رسمي','BALGH · Independent project · No official government integration')+'</span><button type="button" id="install" class="outline small">'+T('تثبيت التطبيق','Install app')+'</button>';
+ $('#footer').innerHTML='<span>'+T('BALGH · مشروع مستقل · لا ارتباط حكومي رسمي','BALGH · Independent project · No official government integration')+'</span><div class="footer-install"><button type="button" id="install" class="outline small">'+T('تثبيت التطبيق','Install app')+'</button><bdi class="footer-credit" dir="ltr">Powered by KBT (Ayla-Rana)</bdi></div>';
  updateInstall();
 }
 function geo(){

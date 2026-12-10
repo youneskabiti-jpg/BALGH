@@ -17,6 +17,7 @@ try {
  const errors=[];
  page.on('pageerror',error=>errors.push(error.message));
  await page.goto(home);
+ assert.equal(await page.locator('.footer-install:has(#install) .footer-credit').textContent(),'Powered by KBT (Ayla-Rana)');
  assert.equal(await page.getByText(/BALGH نموذج هاكاثون مستقل/).count(),0);
  const photos=page.locator('.tile-photo img');
  for(const element of await photos.all())await element.scrollIntoViewIfNeeded();

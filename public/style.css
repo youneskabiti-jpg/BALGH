@@ -34,3 +34,5 @@
 .tile.tile-moving{outline:3px solid #1c684f;opacity:.66}
 .tile.tile-drop{outline:3px dashed #9a6229;outline-offset:3px}
 .tile-order-hint{margin-block:.2rem .6rem}.tile-order-reset{margin-block:.3rem .8rem}#tileOrderStatus:empty{display:none}
+
+.footer-install{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}.footer-credit{font-weight:700;white-space:nowrap}
