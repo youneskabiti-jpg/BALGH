@@ -1,0 +1,18 @@
+{
+  "id":"/",
+  "name":"BALGH | بلّغ",
+  "short_name":"BALGH",
+  "description":"Document and follow environmental issues in Al Dhafra.",
+  "lang":"ar",
+  "dir":"auto",
+  "start_url":"/",
+  "scope":"/",
+  "display":"standalone",
+  "background_color":"#f4f4eb",
+  "theme_color":"#123c33",
+  "icons":[
+    {"src":"/icon-192.png","sizes":"192x192","type":"image/png","purpose":"any maskable"},
+    {"src":"/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"},
+    {"src":"/icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any"}
+  ]
+}

@@ -1,26 +1,23 @@
-# BALGH | بلّغ — Tatweer Track 1: Environment
+# BALGH | بلّغ
+**Report. Solve. Prevent. Develop.** · **أبلغ، عالج، احمِ، وطوّر.**
 
-A bilingual prototype for Al Dhafra water and nature protection. Node 22.13+; SQLite (built-in node:sqlite). No package installation required. Run `npm start`, open http://localhost:3000. `npm test` runs API tests using an isolated temporary database. No official government integration, no trained image AI, no distance-ranked real facilities. Guidance is explicitly rule-based. Original SVG illustrations are not field photos. Reports and self-reported evidence are scoped to an opaque browser cookie; clearing cookies loses access. Do not use for real sensitive data without authentication, retention/deletion controls, moderation, audit and security review. GPS is optional; wildlife coordinates are never displayed publicly. No payments or official report delivery. The site opens official external channels and map search; verify acceptance/hours with providers. No automatic water supply dispatch.
+An independent Arabic/English environmental reporting and evidence demo for the Tatweer Hackathon, Track 1: Protecting Al Dhafra’s Water and Nature. It builds on the founder’s submitted BALGH prototype. The pilot focuses on ordinary litter at one approved Liwa campsite.
 
-## Railway
-Create a NEW project and repository (do not change ATHAR). Node 22 runtime; start `npm start`; attach a persistent volume mounted at `/data`, set `DATA_DIR=/data`, `NODE_ENV=production`, and generate public HTTPS domain. Test `/health`, browser flow, persistence across a redeploy, backups and restore. SQLite requires a single instance sharing its persistent volume; for production multi-instance use PostgreSQL and proper authentication. This archive is not deployed.
+## Working flows
+- Submit a report with a before photo, human-selected type and optional consented geolocation. Add an after photo, view status/history, and decide whether reviewers may access the record. Owner closure is explicitly self-reported; verified closure requires a separate reviewer and audit entry.
+- Consult rules-based guidance, suggested priority and official contacts. Find help by issue type; where sourced coordinates exist, optional device location shows straight-line distance, not travel time. The public recycling record is for **empty plastic bottles only** and its current operation should be confirmed before visiting.
+- Use the field card to record comparable counts and net collection weight, print a draft or transfer it into a report without publishing it. The water calculator compares equivalent meter periods and labels projections. Public demo aggregates omit exact GPS, identities and pictures.
+- Propose and opt in to publish ideas, cast one vote per browser, and register demo volunteer interest. Verified actions can create green points; no payments, government integrations, rewards of monetary value, or official messages.
+- Responsive bilingual installable PWA; private/API responses are never cached by the service worker. Includes licensed Al Dhafra photos with attribution at `/photo-credits.html`.
 
-## Track alignment
-- Coast/islands/mangroves: pollution reports, safe official channels.
-- Farms: irrigation and salinity guidance, before/after water readings (equal periods).
-- Marine/desert wildlife: reporting, privacy and specialist referral.
-- Camping/beach: litter reporting and community ideas.
-- Water disruption: official provider referral and approved backup guidance.
-- Actionable data: personal dashboard, repeated report areas, exportable before/after evidence.
+## Run and test
+```sh
+npm ci
+npm test
+node tests/ui-integration.mjs
+npm start
+```
+Node 22.13+; local loopback SQLite. Production requires an independent PostgreSQL database and configured HTTPS origin. See [deployment, private networking and recovery](docs/DEPLOYMENT.md). Configure reviewer/admin only through private service variables. No default credentials are shipped.
 
-Pilot: use consenting adults and safe ordinary litter or supervised water measurements; record time to submit, photo before/after, actual weighed litter or comparable metered litres, limitations, and independent confirmation if available. Do not claim harm reduction without field results. No real pilot completed.
-
-## Official sources (checked 2026-12-10)
-- EAD contact and Zayed City office: https://www.ead.gov.ae/en/ContactUs
-- TAQA Distribution contact/water emergencies: https://www.addc.ae/en-US/home/Pages/ContactUs.aspx
-- ADAFSA agricultural sustainability: https://adafsa.gov.ae/en/work/agricultural-sustainability/pages/default.aspx
-- ADAFSA contact: https://adafsa.gov.ae/en/contact/Pages/default.aspx
-- Tadweer: https://www.tadweer.ae/ and TAMM https://www.tamm.abudhabi/
-- UAE agriculture: https://u.ae/information-and-services/environment-and-energy/agriculture
-
-Future: opt-in actual image classification with confidence and human confirmation; verified facility coordinates and distance ranking, maps, privacy-preserving aggregate reporting, official integrations subject to approvals, salinity and backup water pilot. Keep unverified features marked as such.
+## Important limits
+The public build stores **synthetic demo records only**. Saving here does not notify an authority. Automatic AI image classification is not connected; image validation is not classification and severity/solutions are drawing on explicit rules. Live routing/notifications, full provider-management CRM, challenge administration, certificates and complete multi-browser/real-device acceptance are not implied. No real harm reduction has been measured. See [pilot protocol](docs/PILOT.md), [submission plan](SUBMISSION-PLAN.txt), and [test scope](TEST-RESULTS.txt).

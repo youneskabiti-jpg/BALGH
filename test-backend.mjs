@@ -1,0 +1,113 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {start} from './server.mjs';
+import {pgConfig} from './lib/database.mjs';
+const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
+const testPass='fixture-only not real reviewer 123';
+function client(origin){
+ const jar=new Map();
+ return async(path,method='GET',payload,expected=200,originOverride=origin)=>{
+  const headers={cookie:[...jar].map(([k,v])=>k+'='+v).join('; '),
+    ...(payload===undefined?{}:{'content-type':'application/json',origin:originOverride})};
+  const response=await fetch(origin+path,{method,headers,body:payload===undefined?undefined:JSON.stringify(payload)});
+  for(const c of response.headers.getSetCookie()){
+   const [pair]=c.split(';');
+   const [k,v]=pair.split('=');if(v)jar.set(k,v);else jar.delete(k);
+  }
+  const r=await response.json();
+  assert.equal(response.status,expected,`${method} ${path}: ${JSON.stringify(r)}`);
+  return r;
+ };
+}
+async function running(t,extra={}){
+ const dir=await mkdtemp(join(tmpdir(),'balgh-backend-test-'));
+ t.after(()=>rm(dir,{recursive:true,force:true}));
+ const service=await start({PORT:'0',DATA_DIR:dir,NODE_ENV:'test',...extra});
+ t.after(()=>service.close());
+ return 'http://127.0.0.1:'+service.server.address().port;
+}
+
+test('PostgreSQL transport defaults secure and private Railway mode isolated by exact host/provisioning',()=>{
+ const url='postgresql://example:synthetic@balgh-db.railway.internal:5432/example';
+ const ordinary=pgConfig('postgresql://example:synthetic@example.test/example?sslmode=disable',{});
+ assert.equal(ordinary.ssl.rejectUnauthorized,true);
+ const id='d04cb42c-b628-4d9e-9c4d-ce09fea8da12';
+ const env={NODE_ENV:'production',BALGH_PG_TRANSPORT:'railway-private',BALGH_PG_PRIVATE_HOST:'balgh-db.railway.internal',
+  BALGH_PUBLIC_ORIGIN:'https://balgh-stage.up.railway.app',RAILWAY_PROJECT_ID:id,RAILWAY_ENVIRONMENT_ID:id,RAILWAY_SERVICE_ID:id};
+ assert.equal(pgConfig(url,env).ssl,false);
+ for(const bad of [
+  url.replace('balgh-db.railway.internal','public.example.test'),url.replace(':5432',':6225'),url+'?sslmode=allow'
+ ])assert.throws(()=>pgConfig(bad,env),/requires private BALGH/);
+ assert.throws(()=>pgConfig(url,{...env,RAILWAY_SERVICE_ID:''}),/requires private BALGH/);
+ assert.throws(()=>pgConfig(url,{...env,NODE_ENV:'development'}),/requires private BALGH/);
+ assert.throws(()=>pgConfig(url,{...env,BALGH_PG_PRIVATE_HOST:'another.railway.internal'}),/requires private BALGH/);
+});
+test('permissions keep records private, owner resolution stays self reported, reviewer evidence/audit and points reflect verified proof',async t=>{
+ const origin=await running(t,{BALGH_REVIEWER_USERNAME:'demo-reviewer',BALGH_REVIEWER_PASSWORD:testPass});
+ const owner=client(origin), publicVisitor=client(origin), reviewer=client(origin);
+ assert.equal((await owner('/health')).database,'sqlite');
+ await publicVisitor('/api/reviewer/cases','GET',undefined,401);
+ await reviewer('/api/reviewer/login','POST',{username:'demo-reviewer',password:'wrong fixture'},401);
+ assert.equal((await reviewer('/api/reviewer/login','POST',{username:'demo-reviewer',password:testPass})).reviewer.role,'reviewer');
+ const base={kind:'report',title:'Synthetic litter case',category:'camp',before:png,location:{lat:23.1234567,lon:53.7654321}};
+ await owner('/api/records','POST',base,400);
+ await owner('/api/records','POST',{...base,photoConsent:true,before:'data:image/png;base64,bm90IGFuIGltYWdl'},400);
+ await owner('/api/records','POST',{...base,photoConsent:true},403,'https://outside.example.test');
+ const privateCase=(await owner('/api/records','POST',{...base,photoConsent:true},201)).id;
+ const visibleCase=(await owner('/api/records','POST',{...base,photoConsent:true,reviewConsent:true,locationConsent:true},201)).id;
+ const ownersRows=await owner('/api/records');
+ assert.equal(ownersRows.find(x=>x.id===privateCase).payload.location,undefined);
+ assert.deepEqual(ownersRows.find(x=>x.id===visibleCase).payload.location,base.location);
+ assert.deepEqual(await publicVisitor('/api/records'),[]);
+ await reviewer('/api/reviewer/cases/'+privateCase,'GET',undefined,404);
+ const staffRows=(await reviewer('/api/reviewer/cases')).cases;
+ assert.equal(staffRows.length,1);
+ assert.equal(staffRows[0].payload.hasBefore,true);
+ assert.equal(staffRows[0].payload.before,undefined);
+ const inspected=(await reviewer('/api/reviewer/cases/'+visibleCase)).case;
+ assert.equal(inspected.payload.location,undefined);
+ assert.equal(inspected.payload.before,png);
+ await reviewer('/api/reviewer/cases/'+visibleCase,'PATCH',{status:'resolved',verified:true,note:'No after image yet'},400);
+ await owner('/api/records/'+visibleCase+'/resolve','POST',{note:'cleaned synthetic case',photoConsent:true,after:png});
+ assert.equal((await owner('/api/records')).find(x=>x.id===visibleCase).payload.evidence,'self_reported');
+ assert.equal((await owner('/api/session')).points,0);
+ await reviewer('/api/reviewer/cases/'+visibleCase,'PATCH',{version:0,status:'resolved',verified:true,note:'Stale version'},409);
+ await reviewer('/api/reviewer/cases/'+visibleCase,'PATCH',{version:1,status:'resolved',verified:true,note:'Synthetic evidence checked'});
+ const proof=await reviewer('/api/reviewer/cases/'+visibleCase);
+ assert.equal(proof.case.payload.evidence,'verified');
+ assert.deepEqual(proof.audit.map(x=>x.action),['submitted','self_reported_resolution','reviewer_review']);
+ assert.equal((await owner('/api/session')).points,10);
+ const raw=await publicVisitor('/api/metrics');
+ assert.equal(raw.totals.confirmedImpacts,1);assert.equal(raw.evidence.selfReported,1);
+ assert.equal(JSON.stringify(raw).includes('23.1234567'),false);
+ assert.equal(JSON.stringify(raw).includes(privateCase),false);
+ await owner('/api/records/'+visibleCase+'/privacy','PATCH',{removePhotos:true,removeLocation:true,reviewConsent:false});
+ await reviewer('/api/reviewer/cases/'+visibleCase,'GET',undefined,404);
+ assert.equal((await owner('/api/session')).points,0);
+ await reviewer('/api/reviewer/logout','POST',{});
+ await reviewer('/api/reviewer/cases','GET',undefined,401);
+});
+test('publication and volunteer consent are explicit; voting only counts once per browser',async t=>{
+ const origin=await running(t), a=client(origin), b=client(origin), young=client(origin);
+ await a('/api/reviewer/login','POST',{username:'demo',password:'unconfigured'},503);
+ const title='Synthetic community idea', base={kind:'idea',category:'water',title,area:'Liwa'};
+ const privateId=(await a('/api/records','POST',base,201)).id;
+ await young('/api/community/'+privateId+'/vote','POST',{enabled:true},404);
+ const shared=(await a('/api/records','POST',{...base,publishConsent:true},201)).id;
+ await b('/api/community/'+shared+'/volunteer','POST',{enabled:true},400);
+ await b('/api/community/'+shared+'/volunteer','POST',{enabled:true,consent:true});
+ await b('/api/community/'+shared+'/vote','POST',{enabled:true});
+ await b('/api/community/'+shared+'/vote','POST',{enabled:true});
+ await young('/api/community/'+shared+'/vote','POST',{enabled:true});
+ const group=(await b('/api/community')).ideas;
+ assert.equal(group.length,1);assert.equal(group[0].voted,true);assert.equal(group[0].volunteers,1);
+ assert.equal(group[0].votes,2);assert.equal(group[0].area,'Liwa');
+ await b('/api/community/'+shared+'/volunteer','POST',{enabled:false});
+ assert.equal((await b('/api/metrics')).totals.volunteers,0);
+ await a('/api/records/'+shared+'/privacy','PATCH',{publishConsent:false});
+ assert.deepEqual((await b('/api/community')).ideas,[]);
+ assert.equal((await b('/api/metrics')).totals.votes,0);
+});
