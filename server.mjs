@@ -1,6 +1,8 @@
 import {createServer} from 'node:http';
 import {createHash,randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
-import {readFile} from 'node:fs/promises';
+import {readFile,stat} from 'node:fs/promises';
+import {createReadStream} from 'node:fs';
+import {pipeline as streamPipeline} from 'node:stream/promises';
 import {dirname,extname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {openStore} from './lib/database.mjs';
@@ -200,9 +202,37 @@ async function community(db,owner){
    votes:Number(vote?.n??0),voted:Boolean(vote?.mine),volunteers:Number(volunteer?.n??0),volunteered:Boolean(volunteer?.mine)};
  })};
 }
+const visionAssets = new Map([
+ ['/vision-v1/worker.js',['worker.js','text/javascript; charset=utf-8']],
+ ['/vision-v1/transformers.web.min.js',['transformers.web.min.js','text/javascript; charset=utf-8']],
+ ['/vision-v1/ort-wasm-simd-threaded.jsep.mjs',['ort-wasm-simd-threaded.jsep.mjs','text/javascript; charset=utf-8']],
+ ['/vision-v1/ort-wasm-simd-threaded.jsep.wasm',['ort-wasm-simd-threaded.jsep.wasm','application/wasm']],
+ ...['config.json','preprocessor_config.json','tokenizer.json','tokenizer_config.json','special_tokens_map.json','vocab.json']
+ .map(name=>['/vision-v1/models/balgh-tinyclip/'+name,['models/balgh-tinyclip/'+name,'application/json; charset=utf-8']]),
+ ['/vision-v1/models/balgh-tinyclip/merges.txt',['models/balgh-tinyclip/merges.txt','text/plain; charset=utf-8']],
+ ['/vision-v1/models/balgh-tinyclip/onnx/model_quantized.onnx',['models/balgh-tinyclip/onnx/model_quantized.onnx','application/octet-stream']]
+]);
+async function transferVisionAsset(req,res,route,asset){
+ if(req.method!=='GET'&&req.method!=='HEAD')fail(405,'Method not allowed.');
+ const path=join(root,'public','vision-v1',asset[0]);
+ const file=await stat(path);
+ if(!file.isFile())fail(404,'Not found.');
+ if(route==='/vision-v1/worker.js'){
+  res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'self'; img-src 'self' blob: data:; object-src 'none'; base-uri 'none'");
+ }
+ res.writeHead(200,{'Content-Type':asset[1],'Content-Length':file.size,'Cache-Control':'public,max-age=31536000,immutable','Cross-Origin-Resource-Policy':'same-origin'});
+ if(req.method==='HEAD')return res.end();
+ await streamPipeline(createReadStream(path),res);
+}
+
 async function dispatch(req,res,url,origin,db,opts){
  const route=url.pathname,method=req.method;
  if(method==='GET'&&route==='/health'){await db.get('SELECT 1 AS n');return result(res,200,{ok:true,database:db.kind,syntheticOnly:true,aiConfigured:false});}
+ if(route.startsWith('/vision-v1/')){
+  const vision=visionAssets.get(route);
+  if(!vision||process.env.BALGH_VISION!=='1')fail(404,'Not found.');
+  return transferVisionAsset(req,res,route,vision);
+ }
  if(!route.startsWith('/api/')){
   if(method!=='GET'&&method!=='HEAD')fail(405,'Method not allowed.');
   const file=route==='/'?'index.html':route.slice(1);

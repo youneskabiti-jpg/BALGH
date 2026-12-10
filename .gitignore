@@ -2,3 +2,7 @@ data/
 node_modules/
 .env
 *.sqlite*
+
+public/vision-v1/models/
+public/vision-v1/transformers.web.min.js
+public/vision-v1/ort-wasm-*
