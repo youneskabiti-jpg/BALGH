@@ -1,7 +1,7 @@
-name: BALGH tile order verification
+name: BALGH home layout verification
 on:
   push:
-    branches: [tile-order-beta]
+    branches: [home-cleanup-beta]
   workflow_dispatch:
 permissions:
   contents: read

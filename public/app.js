@@ -184,7 +184,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&tileGesture)tileEnd
 
 function home(){
  const panel='<section class="hero"><div><span class="eyebrow">TATWEER • AL DHAFRA • ENVIRONMENT</span><h1>'+T('كل بلاغ بداية حماية.','Every report starts protection.')+'</h1><p>'+T('أداة بسيطة لأهل الظفرة وزوارها: بلّغ بأمان، اعرف الجهة المناسبة، وتابع ما تغيّر بالدليل.','A simple tool for Al Dhafra residents and visitors: document safely, find the right service, and follow up with evidence.')+'</p><div class="row">'+btn(T('ابدأ بلاغًا','Start a report'),'data-go="report"')+btn(T('ابحث عن جهة مناسبة','Find the right service'),'data-go="near"','hero-secondary')+'</div><p class="hero-credit">'+'<a href="/photo-credits.html">'+T('صورة ليوا: حقوق الصورة','Liwa photo: credits')+'</a></p></div></section>';
- return panel+notice(T('BALGH نموذج هاكاثون مستقل. لا يرسل بلاغات تلقائيًا ولا يحلّ محل الجهات الرسمية. استخدم بيانات خيالية وصورًا توضيحية فقط في العرض.','BALGH is an independent hackathon demo. It does not send official reports or replace authorities. Use only fictional data and illustrative images in the demo.'))+
+ return panel+
  '<h2>'+T('اختر المشكلة التي رأيتها','Choose the issue you noticed')+'</h2><p class="small tile-order-hint">'+T('اضغط مطولًا واسحب البطاقة، أو استخدم زر ↑ لتثبيتها في الأعلى. الترتيب لهذا المتصفح فقط.','Press and hold to drag a card, or use ↑ to pin it to the top. This order is for this browser only.')+'</p>'+
  '<div id="tileOrderStatus" class="small muted" role="status">'+esc(tileNotice)+'</div>'+
  (tileOrder.some((k,i)=>k!==defaultTileOrder[i])?btn(T('إعادة الترتيب الأصلي','Reset card order'),'data-reset-tiles="1"','outline small tile-order-reset'):'')+
@@ -226,7 +226,7 @@ function report(){
  '<div class="row">'+btn(T('استخدم موقعي الآن','Use my location now'),'id="gps" disabled','outline')+'<output id="gpsStatus" aria-live="polite">'+T('لم يُضف موقع. اسم المنطقة يكفي.','No location attached. Area alone is enough.')+'</output></div>'+'</fieldset>'+
  '<div class="subform">'+btn(T('تحقّق من بلاغاتي المشابهة','Check my similar reports'),'data-own-similar="1"','outline')+
  '<div id="ownSimilar" aria-live="polite"></div></div>'+
- check('reviewConsent',T('أشارك هذا البلاغ وصوره مع مراجع BALGH للتجربة. لن يُشارك الموقع الدقيق.','Share this report and its photos with a BALGH demo reviewer. Precise location is not shared.'))+'<button type="submit">'+T('احفظ البلاغ التجريبي','Save demo report')+'</button></form><aside id="guidance">'+guide(selected)+'</aside></div>';
+ check('reviewConsent',T('أشارك هذا البلاغ وصوره مع مراجع BALGH للتجربة. لن يُشارك الموقع الدقيق.','Share this report and its photos with a BALGH demo reviewer. Precise location is not shared.'))+'<p class="small muted" id="report-demo-note">'+T('للتجربة فقط: استخدم بيانات وهمية. بلّغ لا يرسل البلاغ إلى جهة رسمية.','Demo only: use fictional information. BALGH does not send the report to an authority.')+'</p>'+'<button type="submit">'+T('احفظ البلاغ التجريبي','Save demo report')+'</button></form><aside id="guidance">'+guide(selected)+'</aside></div>';
 }
 const validImage=s=>typeof s==='string'&&/^data:image\/(?:jpeg|webp|png);base64,[A-Za-z0-9+/=]+$/.test(s)&&s.length<=1_800_000;
 function photoPair(p){

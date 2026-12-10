@@ -17,6 +17,7 @@ try {
  const errors=[];
  page.on('pageerror',error=>errors.push(error.message));
  await page.goto(home);
+ assert.equal(await page.getByText(/BALGH نموذج هاكاثون مستقل/).count(),0);
  const photos=page.locator('.tile-photo img');
  for(const element of await photos.all())await element.scrollIntoViewIfNeeded();
  await page.waitForFunction(()=>[...document.querySelectorAll('.tile-photo img')].every(img=>img.complete&&img.naturalWidth>0));
@@ -76,6 +77,7 @@ try {
  const nav=p=>page.locator('#nav [data-go="'+p+'"]').click();
  await nav('report');
  const form=page.locator('#reportForm');
+ assert.match(await form.locator('#report-demo-note').innerText(),/does not send the report to an authority/);
  await form.locator('#cat').selectOption('other');
  await page.waitForFunction(()=>document.activeElement?.id==='reportManualType');
  assert.equal(await form.locator('#reportManualType').getAttribute('required'),'');
