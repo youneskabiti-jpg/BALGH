@@ -1,7 +1,7 @@
-name: BALGH private UAE road maps verification
+name: BALGH location and desert help verification
 on:
   push:
-    branches: [uae-roadmap-beta]
+    branches: [location-fallback-beta]
   workflow_dispatch:
 permissions:
   contents: read
@@ -25,3 +25,5 @@ jobs:
       - run: node tests/gps-webkit.mjs
 
       - run: node tests/install-qr.mjs
+
+      - run: node tests/location-fallback.mjs
