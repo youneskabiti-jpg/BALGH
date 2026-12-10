@@ -47,3 +47,10 @@ for(const photo of saved.photos){
  const outsider=await request('/api/tracking/photos/'+photo.id,{method:'POST',data:{...access,code:'A'.repeat(43)}});assert.equal(outsider.status,404);
 }
 console.log('Optional before/after photographs and GPS consent, no-coordinate receipt, private media boundaries, and local road-map delivery passed.');
+
+const demo=await request('/preview');assert.equal(demo.status,200);
+assert.match(await demo.text(),/admin-preview\.js/);
+const js=await request('/admin-preview.js');assert.equal(js.status,200);
+const demoJs=await js.text();assert.match(demoJs,/Fictional data only/);assert.equal(demoJs.includes('fetch('),false);
+const staffApi=await request('/api/admin/reports');assert.equal(staffApi.status,401);
+console.log('No-login admin preview is a disconnected sample. Real staging reports remain behind authentication.');

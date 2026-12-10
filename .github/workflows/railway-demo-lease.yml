@@ -1,7 +1,7 @@
-name: BALGH guest photo and location preview
+name: BALGH no-login fictional admin preview
 on:
   push:
-    branches: [balgh-railway-guest-evidence]
+    branches: [balgh-staging-open-demo]
 permissions:
   contents: read
 jobs:

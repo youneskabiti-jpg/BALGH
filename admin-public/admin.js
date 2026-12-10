@@ -125,7 +125,8 @@ const login=()=>panel([
  input(T('كلمة المرور','Password'),'password','password',{autocomplete:'current-password',required:true,maxlength:180}),
  input(T('رمز التحقق من تطبيق المصادقة','Code from your authenticator'),'code','text',{autocomplete:'one-time-code',inputmode:'numeric',pattern:'[0-9]{6}',maxlength:6,required:true}),
  submit(T('دخول آمن','Sign in'))),
- p(node('a',{href:'/track'},T('متابعة بلاغ للجمهور','Public report tracking')),'muted')
+ p(node('a',{href:'/track'},T('متابعة بلاغ للجمهور','Public report tracking')),'muted'),
+ p(node('a',{href:'/preview'},T('معاينة الإدارة بدون حساب (بيانات وهمية)','Preview admin without signing in (fictional data)')),'muted')
 ],'auth');
 function onboard(){
  if(!enrollment)return panel([
