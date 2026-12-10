@@ -11,3 +11,11 @@
 .field-checklist li{padding-inline:4px}
 .field-page .field-result{max-width:700px;background:#ecf4e8}
 @media print{.shell,footer,#toast,#skip,button{display:none!important}main{width:100%;padding:0}.field-page{color:#111}.field-page .panel,.field-page .notice{background:#fff;box-shadow:none;break-inside:avoid}}
+
+.local-map{margin-block:1rem;border:1px solid var(--line);border-radius:12px;padding:.75rem;background:var(--surface)}
+.local-map summary{cursor:pointer;font-weight:750;color:var(--deep);padding-block:.35rem}
+.local-map .local-map-surface{display:block;width:100%;min-width:0;padding:0;overflow:hidden;border:2px solid var(--green);border-radius:10px;background:#cde6eb;cursor:crosshair;direction:ltr}
+.local-map-surface svg{display:block;width:100%;height:auto;min-height:180px;pointer-events:none}
+.local-map .local-map-towns{margin-block:.5rem}
+.local-map .map-status{display:block;margin-block:.35rem;color:var(--deep)}
+.local-map button:focus-visible,.local-map summary:focus-visible{outline:3px solid #9b4b1f;outline-offset:3px}

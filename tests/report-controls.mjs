@@ -19,7 +19,7 @@ await button({dataset:{deleteReport:id}});ok(st.rs().length===1&&!write.some(x=>
 confirm=true;await button({dataset:{deleteReport:id}});ok(!st.rs().length&&write.some(x=>x[1].method==='DELETE'&&JSON.parse(x[1].body).confirmDelete),"confirm");
 const place={area:{ar:'مدينة زايد',en:'Madinat Zayed'},name:{en:'Service',ar:'جهة'}};
 ok(st.score(place,'Zayed City')===1&&st.score(place,'ديرة')===0,"manual search alias");
-st.set('near',[],'Deira',[place]);ok(e('#app').innerHTML.includes('No verified local match'),"out-of-coverage transparent");
+st.set('near',[],'Unverified location',[place]);ok(e('#app').innerHTML.includes('No verified local match'),"out-of-coverage transparent");
 await h.submit({target:{id:'nearAreaForm',v:{nearArea:'Zayed City'}},preventDefault(){}});
 ok(e('#app').innerHTML.includes('Name matches are listed first'),"directory text");
 st.set('report',[],'',[]);ok(e('#app').innerHTML.includes('enter the area manually'),"report manual");
