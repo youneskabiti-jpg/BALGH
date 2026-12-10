@@ -193,3 +193,16 @@ test('a second photo on a new report is optional and needs separate consent with
  assert.ok(both.after.startsWith('data:image/'));
  assert.equal(both.status,'open');
 });
+
+test('GPS quick reports require consent, skip photo only for roads, and stay private',async t=>{
+ const base=await running(t,{BALGH_REVIEWER_USERNAME:'demo-reviewer',BALGH_REVIEWER_PASSWORD:testPass}),own=client(base),other=client(base),reviewer=client(base);
+ const fixture={kind:'report',category:'roads',title:'Synthetic GPS point',area:'Other',pointOnly:true,location:{lat:23.66,lon:53.71}};
+ await own('/api/records','POST',fixture,400);
+ await own('/api/records','POST',{...fixture,category:'camp',locationConsent:true},400);
+ const {id}=await own('/api/records','POST',{...fixture,locationConsent:true,reviewConsent:true},201);
+ const p=(await own('/api/records')).find(r=>r.id===id).payload;
+ assert.deepEqual(p.location,fixture.location);assert.equal(p.description,'');assert.equal(p.pointOnly,true);assert.equal(p.before,undefined);assert.equal(p.reviewConsent,false);
+ assert.ok(!(await other('/api/records')).some(r=>r.id===id));
+ await reviewer('/api/reviewer/login','POST',{username:'demo-reviewer',password:testPass});
+ await reviewer('/api/reviewer/cases/'+id,'GET',undefined,404);
+});

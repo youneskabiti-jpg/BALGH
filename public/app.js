@@ -10,6 +10,7 @@ supply:{name:['استمرارية المياه','Water supply resilience'],threa
 let lang='ar';
 try{if(localStorage.getItem('balgh-lang')==='en')lang='en';}catch{}
 let page='home',selected='water',audience='all',records=[],community=[],metrics={},session={},cases=[],directory=[],directoryChecked='',dirStatus='',nearLoc=null,nearError='',nearArea='';
+let pointLoc=null,pointConsent=false,pointError='',pointDraft={};
 let wasteLoc=null,wasteArea='',wasteError='',wasteType='plastic';
 let fieldDraft=null,reportLoc=null,geoAttempt=0,loadCount=0,toastTimer,reportDraft={},afterDraft=new Map();
 const T=(ar,en)=>lang==='ar'?ar:en,$=s=>document.querySelector(s),A=s=>[...document.querySelectorAll(s)];
@@ -19,7 +20,7 @@ const num=n=>new Intl.NumberFormat(lang==='ar'?'ar-AE':'en-AE',{maximumFractionD
 data.other={name:['أخرى / اكتب يدويًا','Other / type manually'],threat:['مشكلة بيئية غير موجودة في القائمة','An environmental issue not listed'],solution:['صف المشكلة من مكان آمن. يمكنك الرجوع إلى تمّ لمعرفة الجهة المناسبة.','Describe the issue from a safe place. Use TAMM if you need help identifying the right service.'],agency:'tamm',priority:['غير محددة','Not specified']};
 const areas=[['Liwa','ليوا'],['Madinat Zayed','مدينة زايد'],['Mirfa','المرفأ'],['Ghayathi','غياثي'],['Ruwais','الرويس'],['Sila','السلع'],['Delma','دلما'],['Other','أخرى']];
 const areaName=v=>lang==='ar'?areas.find(([id])=>id===({'Zayed City':'Madinat Zayed','Al Mirfa':'Mirfa','Al Sila':'Sila'}[v]||v))?.[1]||v:v;
-const pageNames={home:['الرئيسية','Home'],report:['بلاغ جديد','Report'],track:['بلاغاتي','My reports'],near:['الجهات والحلول','Find help'],ideas:['المبادرات','Initiatives'],farm:['حاسبة المياه','Water calculator'],field:['قياس ميداني','Field check'],impact:['الأثر','Impact'],review:['المراجعة','Review'],waste:['أقرب نقطة نفايات','Nearest waste point']};
+const pageNames={home:['الرئيسية','Home'],report:['بلاغ جديد','Report'],track:['بلاغاتي','My reports'],near:['الجهات والحلول','Find help'],ideas:['المبادرات','Initiatives'],farm:['حاسبة المياه','Water calculator'],field:['قياس ميداني','Field check'],impact:['الأثر','Impact'],review:['المراجعة','Review'],waste:['أقرب نقطة نفايات','Nearest waste point'],point:['مشاركة موقع النفايات','Share a litter location']};
 const audiences={all:{n:['الجميع','Everyone'],cats:['water','coast','farm','wildlife','camp','roads','supply']},resident:{n:['أنا مقيم','I live here'],cats:['water','camp','roads','supply']},visitor:{n:['أنا زائر','I am visiting'],cats:['camp','roads','coast','wildlife']},farmer:{n:['أنا مزارع','I work on a farm'],cats:['farm','water','supply']}};
 const btn=(title,attrs='',kind='')=>'<button type="button" class="'+kind+'" '+attrs+'>'+esc(title)+'</button>';
 const checked=v=>v?' checked':'';
@@ -82,7 +83,7 @@ function refreshFromApp(){
  }
  const typedDraft=['title','description','areaManual','manualType'].some(key=>Boolean(reportDraft[key]?.trim()));
  const pending=typedDraft||[...app.querySelectorAll('form')].some(form=>changedForms.has(form));
- if(pending&&!window.confirm(T('التحديث سيمسح المدخلات غير المحفوظة. هل تريد المتابعة؟','Refreshing clears unsaved inputs. Continue?')))return;
+ if((pending||pointLoc||pointDraft.address||pointDraft.note)&&!window.confirm(T('التحديث سيمسح المدخلات غير المحفوظة. هل تريد المتابعة؟','Refreshing clears unsaved inputs. Continue?')))return;
  try{sessionStorage.setItem(refreshKey,JSON.stringify({page,history:screenHistory}));}catch{}
  window.location.reload();
 }
@@ -96,7 +97,7 @@ function backInApp(){
  }
  screenHistory.pop();go(previous,true);
 }
-function go(p,returning=false){if(!Object.hasOwn(pageNames,p))return;tileReset();if(p!=='home'){tileSwapMode=false;firstSwapKey=null;}if(p!=='waste')wasteLoc=null;
+function go(p,returning=false){if(!Object.hasOwn(pageNames,p))return;tileReset();if(p!=='home'){tileSwapMode=false;firstSwapKey=null;}if(p!=='waste')wasteLoc=null;if(p!=='point'){pointLoc=null;pointConsent=false;}
  if(!returning&&page!==p){screenHistory.push(page);if(screenHistory.length>30)screenHistory.shift();}geoAttempt++;reportLoc=null;page=p;render();window.scrollTo(0,0);$('#app').focus({preventScroll:true});void load(p);}
 function guide(k){
  const v=data[k]||data.water;
@@ -235,7 +236,7 @@ function home(){
  btn(tileSwapMode?T('إلغاء التبديل','Cancel swap'):T('تبديل البطاقات','Swap cards'),'data-toggle-tile-swap="1" aria-pressed="'+tileSwapMode+'"','outline small tile-order-reset')+
  '<div id="tileOrderStatus" class="small muted" role="status">'+esc(tileNotice)+'</div>'+
  (tileOrder.some((k,i)=>k!==defaultTileOrder[i])?btn(T('إعادة الترتيب الأصلي','Reset card order'),'data-reset-tiles="1"','outline small tile-order-reset'):'')+
- '<div class="grid cards" id="issueTiles">'+tileOrder.map(k=>[k,data[k]]).map(([k,d])=>'<article class="card tile'+(firstSwapKey===k?' tile-selected':'')+'" data-issue-tile="'+k+'">'+categoryPhoto(k)+'<div class="inside"><h3>'+esc(tr(d.name))+'</h3><p>'+esc(tr(d.threat))+'</p>'+(k==='coast'?'<a class="small tile-credit" href="/photo-credits.html">'+T('حقوق الصورة','Photo credits')+'</a>':'')+(tileSwapMode?btn(firstSwapKey===k?T('تم اختيارها','Selected'):T('اختر للتبديل','Select to swap'),'data-select-tile="'+k+'" aria-pressed="'+(firstSwapKey===k)+'" aria-label="'+esc(T('تبديل: ','Swap: ')+tr(d.name))+'"','outline'):btn(T('ابدأ من هنا','Start here'),'data-category="'+k+'"','outline'))+(k==='roads'&&!tileSwapMode?wasteShortcut('outline small'):'')+'</div></article>').join('')+'</div><h2>'+T('شارك وتابع الأثر','Participate and follow progress')+'</h2><div class="grid">'+box(T('مبادرات خضراء','Green initiatives'),'<p>'+T('اقترح مبادرة أو صوّت طوعًا.','Propose an idea or vote voluntarily.')+'</p>'+btn(T('استكشف المبادرات','Explore initiatives'),'data-go="ideas"','outline'))+box(T('أدلة التقدم','Evidence of progress'),'<p>'+T('نتائج ذاتية ومراجعات منفصلة دون مبالغة.','Separate self-reported updates and reviewer outcomes.')+'</p>'+btn(T('عرض الأثر','View impact'),'data-go="impact"','outline'))+box(T('قياس ميداني بسيط','Simple field check'),'<p>'+T('عدّ القطع قبل وبعد من نفس نقطة التصوير.','Count before and after from the same photo point.')+'</p>'+btn(T('افتح بطاقة القياس','Open the field card'),'data-go="field"','outline'))+'</div>';
+ '<div class="grid cards" id="issueTiles">'+tileOrder.map(k=>[k,data[k]]).map(([k,d])=>'<article class="card tile'+(firstSwapKey===k?' tile-selected':'')+'" data-issue-tile="'+k+'">'+categoryPhoto(k)+'<div class="inside"><h3>'+esc(tr(d.name))+'</h3><p>'+esc(tr(d.threat))+'</p>'+(k==='coast'?'<a class="small tile-credit" href="/photo-credits.html">'+T('حقوق الصورة','Photo credits')+'</a>':'')+(tileSwapMode?btn(firstSwapKey===k?T('تم اختيارها','Selected'):T('اختر للتبديل','Select to swap'),'data-select-tile="'+k+'" aria-pressed="'+(firstSwapKey===k)+'" aria-label="'+esc(T('تبديل: ','Swap: ')+tr(d.name))+'"','outline'):btn(T('ابدأ من هنا','Start here'),'data-category="'+k+'"','outline'))+(k==='roads'&&!tileSwapMode?wasteShortcut('outline small'):'')+'</div></article>').join('')+'</div><h2>'+T('شارك وتابع الأثر','Participate and follow progress')+'</h2><div class="grid">'+box(T('مبادرات خضراء','Green initiatives'),'<p>'+T('اقترح مبادرة أو صوّت طوعًا.','Propose an idea or vote voluntarily.')+'</p>'+btn(T('استكشف المبادرات','Explore initiatives'),'data-go="ideas"','outline'))+box(T('أدلة التقدم','Evidence of progress'),'<p>'+T('نتائج ذاتية ومراجعات منفصلة دون مبالغة.','Separate self-reported updates and reviewer outcomes.')+'</p>'+btn(T('عرض الأثر','View impact'),'data-go="impact"','outline'))+box(T('ساعد في تطوير بلّغ','Help improve BALGH'),'<p>'+T('شفت مخلفات في طريقك؟ شارك موقعها من مكان آمن.','Saw litter on your route? Share its location from a safe spot.')+'</p>'+btn(T('شارك موقع نفايات في طريقك','Report litter on your route'),'data-waste-report="1"','outline'))+box(T('قياس ميداني بسيط','Simple field check'),'<p>'+T('عدّ القطع قبل وبعد من نفس نقطة التصوير.','Count before and after from the same photo point.')+'</p>'+btn(T('افتح بطاقة القياس','Open the field card'),'data-go="field"','outline'))+'</div>';
 }
 function photoFields(prefix,required=true,pair=false){
  return '<fieldset class="upload" data-photo-slot="'+prefix+'"><legend>'+(prefix==='before'?T('قبل','Before'):pair?T('بعد (اختياري)','After (optional)'):T('بعد المعالجة','After resolution'))+'</legend><p class="muted">'+T('استخدم صورة توضيحية لا تُظهر أشخاصًا أو لوحات أو مواقع حساسة. JPEG / PNG / WebP حتى 15 ميغابايت.','Use an illustrative image without people, plates or sensitive locations. JPEG / PNG / WebP, up to 15 MB.')+'</p><div class="photo-actions"><label class="pick"><span>'+T('رفع صورة','Upload a photo')+'</span><input type="file" name="'+prefix+'Upload" accept="image/jpeg,image/png,image/webp"></label><label class="pick"><span>'+T('التقاط بالكاميرا','Take a photo')+'</span><input type="file" name="'+prefix+'Camera" accept="image/jpeg,image/png,image/webp" capture="environment"></label></div><output class="photo-status" aria-live="polite">'+T('لم تُضف صورة بعد.','No photo added yet.')+'</output>'+(pair?btn(T('إزالة الصورة','Remove photo'),'data-clear-photo="'+prefix+'" hidden','outline small'):'')+check(pair&&prefix==='after'?'afterPhotoConsent':'photoConsent',T('أوافق على حفظ هذه الصورة داخل بلّغ.','I agree to store this photo in BALGH.'),required)+'</fieldset>';
@@ -322,11 +323,11 @@ function reportCard(r,review=false){
    text(T('ملاحظة المراجع','Reviewer note'),'note','required maxlength="1000"',p.reviewNote||p.review_note||'')+
    (validImage(p.before)&&validImage(p.after)?check('verified',T('راجعت صور قبل وبعد وأريد توثيق النتيجة (فقط مع حالة مُعالج).','I reviewed the before/after evidence and want to verify this result (Resolved only).'),false,p.evidence==='verified'):'<small>'+T('التحقق يتطلب صورة قبل وبعد.','Verification requires before/after images.')+'</small>')+
    '<button type="submit">'+T('احفظ المراجعة','Save review')+'</button></form>';
- }else if(!['resolved','rejected'].includes(p.status)){
+ }else if(!p.pointOnly&&!['resolved','rejected'].includes(p.status)){
   update='<details class="panel-disclosure"><summary>'+T('أضف دليل المعالجة','Add resolution evidence')+'</summary><form data-resolve="'+id+'" class="subform">'+
    text(T('ماذا تغيّر؟','What changed?'),'note','required maxlength="1000"',afterDraft.get(r.id)||'')+photoFields('after')+'<button type="submit">'+T('وثّق المعالجة ذاتيًا','Document resolution')+'</button></form></details>';
  }
- return '<article class="card report-card"'+(!review&&ownReportId(r.id)?' id="my-report-'+r.id+'" tabindex="-1"':'')+'><div class="row"><span class="tag">'+esc(statusToText(p.status))+'</span><span class="tag neutral">'+esc(evidenceLabel(p))+'</span></div><h3>'+esc(p.title)+'</h3><p class="small">'+esc(p.manualArea||areaName(p.area))+' • '+esc(String(r.created||'').slice(0,10))+' • '+id.slice(0,8)+'</p><p>'+(p.manualType&&!review?'<strong>'+esc(T('نوع المشكلة: ','Issue type: ')+p.manualType)+'</strong><br>':'')+esc(p.description)+'</p>'+photoPair(p)+(p.note?'<p class="note">'+esc(p.note)+'</p>':'')+update+handoff+privacy+(!review?'<p>'+btn(T('حذف البلاغ','Delete report'),'data-delete-report="'+id+'"','outline')+'</p>':'')+(!review&&/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(r.id)?sharePanel('share-'+r.id,shareSummary(r)):'')+'</article>';
+ return '<article class="card report-card"'+(!review&&ownReportId(r.id)?' id="my-report-'+r.id+'" tabindex="-1"':'')+'><div class="row"><span class="tag">'+esc(statusToText(p.status))+'</span><span class="tag neutral">'+esc(p.pointOnly?T('موقع فقط','Location only'):evidenceLabel(p))+'</span></div><h3>'+esc(p.title)+'</h3><p class="small">'+esc(p.manualArea||(p.pointOnly?T('موقع GPS خاص','Private GPS location'):areaName(p.area)))+' • '+esc(String(r.created||'').slice(0,10))+' • '+id.slice(0,8)+'</p><p>'+(p.manualType&&!review?'<strong>'+esc(T('نوع المشكلة: ','Issue type: ')+p.manualType)+'</strong><br>':'')+esc(p.description)+'</p>'+photoPair(p)+(p.note?'<p class="note">'+esc(p.note)+'</p>':'')+update+handoff+privacy+(!review?'<p>'+btn(T('حذف البلاغ','Delete report'),'data-delete-report="'+id+'"','outline')+'</p>':'')+(!review&&/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(r.id)?sharePanel('share-'+r.id,shareSummary(r)):'')+'</article>';
 }
 function track(){
  const rs=records.filter(r=>r.kind==='report');
@@ -386,6 +387,34 @@ function wasteMatches(rows,type,loc,area){
  return rows.filter(e=>e?.kind==='recycling'&&Array.isArray(e.acceptsWaste)&&e.acceptsWaste.includes(type)&&(!area||placeScore(e,area)>0))
   .map(site=>({site,km:wasteDistance(loc,site)}))
   .sort((a,b)=>(a.km??Infinity)-(b.km??Infinity));
+}
+const mapBounds={w:51.45,e:54.55,n:24.62,s:22.84};
+const mapPlaces=[['Sila','السلع',24.07,51.76],['Ruwais','الرويس',24.10,52.74],['Mirfa','المرفأ',24.10,53.49],['Ghayathi','غياثي',23.87,52.81],['Madinat Zayed','مدينة زايد',23.64,53.74],['Liwa','ليوا',23.14,53.79]];
+const coastPath="M969.6,-208.5L982.7,-192.0L984.6,-80.6L987.6,-72.6L980.6,-71.5L972.7,-63.0L963.6,-49.9L950.9,-43.1L940.9,-35.5L931.3,-26.0L922.8,-24.0L911.7,-36.0L904.1,-48.3L905.9,-51.0L911.3,-51.9L913.3,-58.2L910.1,-67.4L902.6,-70.8L893.2,-71.1L884.1,-67.0L874.6,-58.9L869.1,-50.2L868.3,-32.6L870.8,-12.9L870.8,-3.3L865.5,8.6L863.6,26.2L867.4,39.7L870.8,47.8L871.1,54.6L862.2,76.3L869.9,80.4L895.7,81.9L903.3,96.5L908.4,106.6L907.0,112.6L888.8,117.0L865.8,121.9L849.3,120.5L819.6,127.1L803.7,137.3L808.4,143.7L813.9,148.6L816.3,162.0L811.7,181.1L803.3,199.6L792.8,222.7L780.6,249.3L764.0,289.2L750.0,320.6L748.4,343.2L748.8,358.0L747.2,387.5L733.9,403.7L730.9,404.2L715.0,402.2L709.6,401.6L694.5,399.7L671.0,396.8L640.4,393.0L604.3,388.6L564.0,383.6L520.9,378.3L476.4,372.8L431.9,367.3L388.8,362.0L348.5,357.0L312.4,352.5L281.9,348.8L258.3,345.8L243.2,344.0L237.8,343.3L221.0,341.2L211.9,330.3L200.9,317.0L189.9,303.8L178.9,290.5L167.9,277.3L156.9,264.0L145.9,250.8L134.9,237.5L123.9,224.3L112.9,211.1L101.9,197.8L90.9,184.5L79.9,171.3L68.9,158.1L57.9,144.8L46.9,131.6L35.9,118.3L28.5,109.4L24.4,99.4L23.7,73.2L23.7,67.5L31.1,56.9L34.6,64.5L42.9,74.7L57.0,72.2L63.5,73.9L68.3,110.3L78.6,123.2L91.2,128.4L133.7,131.2L160.2,126.4L212.3,102.6L239.6,94.1L315.3,95.6L375.9,105.5L470.4,111.3L488.7,109.8L539.6,90.8L570.9,74.0L589.4,69.1L601.7,52.9L609.8,31.8L616.9,18.0L626.1,11.4L634.8,-0.3L641.8,-19.3L659.4,-38.5L729.6,-85.3L770.7,-124.7L774.3,-137.5L796.7,-156.6L814.6,-177.6L898.2,-237.4L915.0,-262.1L924.9,-289.8L926.1,-291.8L933.3,-292.9L943.5,-288.7L944.5,-268.0L940.8,-248.5L940.4,-227.7L938.9,-216.5L946.7,-207.3L959.9,-203.3L965.7,-203.8L969.6,-208.5ZM966.4,-124.5L967.6,-133.2L965.5,-137.7L956.9,-138.3L953.3,-130.8L952.1,-120.0L958.0,-119.1L966.4,-124.5ZM376.4,73.1L361.7,74.2L348.2,66.6L376.5,56.3L384.2,51.7L392.5,42.3L399.1,50.3L391.8,63.1L386.5,68.6L376.4,73.1ZM233.4,67.0L230.0,68.5L226.4,57.6L226.7,54.1L235.9,49.2L241.5,58.1L233.4,67.0ZM495.6,89.6L495.6,96.4L475.3,94.4L469.8,98.0L453.2,96.0L436.9,91.1L447.9,82.8L476.8,73.0L488.7,81.9L495.6,89.6ZM603.1,35.8L601.3,39.8L595.7,39.4L581.5,35.8L577.0,30.1L585.8,23.3L589.7,23.0L595.3,30.1L603.1,35.8Z";
+const mapPoint=(x,y)=>({lat:+(mapBounds.n-Math.min(1,Math.max(0,y))*(mapBounds.n-mapBounds.s)).toFixed(2),lon:+(mapBounds.w+Math.min(1,Math.max(0,x))*(mapBounds.e-mapBounds.w)).toFixed(2)});
+const mapXY=({lat,lon})=>[(lon-mapBounds.w)/(mapBounds.e-mapBounds.w)*620,(mapBounds.n-lat)/(mapBounds.n-mapBounds.s)*360];
+
+function sharePointMap(point){
+ const names=mapPlaces.map(([en,ar,lat,lon])=>{const [x,y]=mapXY({lat,lon});return '<circle cx="'+x+'" cy="'+y+'" r="4" fill="#1a5041"/><text x="'+x+'" y="'+(y-9)+'" text-anchor="middle" fill="#16352c" font-size="20" font-weight="700">'+esc(T(ar,en))+'</text>';}).join('');
+ const inside=point&&point.lat<=mapBounds.n&&point.lat>=mapBounds.s&&point.lon>=mapBounds.w&&point.lon<=mapBounds.e;
+ const xy=inside?mapXY(point):[];
+ return '<div class="share-point-map"><svg viewBox="0 0 620 360" width="620" height="360" role="img" aria-label="'+T('خريطة تقريبية لمنطقة الظفرة','Approximate Al Dhafra map')+'"><rect width="620" height="360" fill="#cde6eb"/><path d="'+coastPath+'" fill="#eee4c9" stroke="#8a8572" stroke-width="1.5"/>'+names+
+ (inside?'<circle class="gps-preview-dot" cx="'+xy[0]+'" cy="'+xy[1]+'" r="10" fill="#ac4324" stroke="white" stroke-width="3"/>':'')+'</svg>'+
+ '<p class="small">'+T('خريطة تقريبية للظفرة: Natural Earth وGeoNames.','Approximate Al Dhafra map: Natural Earth and GeoNames.')+'</p>'+
+ (point&&!inside?notice(T('تم تحديد الموقع، لكنه خارج حدود خريطة الظفرة المعروضة.','GPS found your location outside the displayed Al Dhafra map.')):'')+
+ (point?'<p class="small">'+T('فتح النقطة في تطبيق الخرائط يشارك إحداثياتها مع خدمة الخرائط.','Opening the point in Maps shares its coordinates with the map provider.')+'</p>'+href('https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(point.lat+','+point.lon),T('افتح النقطة في الخرائط','Open point in Maps')):'')+'</div>';
+}
+function pointView(){
+ return section('BALGH',T('مشاركة موقع نفايات في طريقك','Share a litter location on your route'),T('حدد الموقع من مكان آمن. لا تستخدم الهاتف وأنت تقود.','Set the location from a safe spot. Do not use your phone while driving.'))+
+ '<form class="panel" id="sharePointForm">'+sharePointMap(pointLoc)+
+ check('pointConsent',T('أوافق على استخدام GPS وحفظ الموقع مع هذا البلاغ التجريبي الخاص.','I agree to use GPS and save the location with this private demo report.'),false,pointConsent)+
+ '<div class="row">'+btn(T('حدّد الموقع بـ GPS','Set location with GPS'),'data-point-gps="1"'+(pointConsent?'':' disabled'))+'</div>'+
+ '<p id="pointGPSStatus" class="small" role="status">'+esc(pointError||(pointLoc?T('تم تحديد النقطة. راجعها قبل الحفظ.','Point found. Check it before saving.'):T('حدد الموقع أولًا.','Set the location first.')))+'</p>'+
+ input(T('العنوان أو أقرب معلم عام (اختياري)','Address or nearest public landmark (optional)'),'pointAddress','maxlength="80" autocomplete="off"',pointDraft.address)+
+ text(T('الملاحظات (اختياري)','Notes (optional)'),'pointNote','maxlength="500"',pointDraft.note)+
+ '<p class="small">'+T('لا يُعرض الموقع للعامة ولا يُرسل تلقائيًا إلى جهة رسمية.','The location is not public or automatically sent to an authority.')+'</p>'+
+ '<button type="submit"'+(pointLoc&&pointConsent?'':' disabled')+'>'+T('احفظ موقع النفايات','Save litter location')+'</button>'+
+ '<div class="row">'+btn(T('بلّغ بدون GPS','Report without GPS'),'data-point-regular="1"','outline')+'</div></form>';
 }
 function wasteFinder(){
  const results=wasteMatches(directory,wasteType,wasteLoc,wasteArea);
@@ -483,8 +512,8 @@ function render(){
  $('#lang').textContent=T('English','العربية');$('#brandSub').textContent=T('معًا نحمي طبيعة الظفرة','Protect Al Dhafra’s nature');
  $('#skip').textContent=T('تخطّ إلى المحتوى','Skip to content');
  $('#nav').setAttribute('aria-label',T('القائمة الرئيسية','Main navigation'));
- $('#nav').innerHTML=Object.entries(pageNames).filter(([k])=>k!=='waste').map(([k,label])=>btn(tr(label),'data-go="'+k+'"'+(page===k?' aria-current="page"':''),page===k?'active':'')).join('');
- const views={home,report,track,near,waste:wasteFinder,ideas,farm,field:fieldCheck,impact,review};$('#app').innerHTML='<div class="app-toolbar">'+(screenHistory.length?btn(T('رجوع →','← Back'),'data-app-back="1"','outline'):'')+btn(T('تحديث','Refresh'),'data-app-refresh="1"','outline')+'</div>'+views[page]();
+ $('#nav').innerHTML=Object.entries(pageNames).filter(([k])=>!['waste','point'].includes(k)).map(([k,label])=>btn(tr(label),'data-go="'+k+'"'+(page===k?' aria-current="page"':''),page===k?'active':'')).join('');
+ const views={home,report,track,near,waste:wasteFinder,point:pointView,ideas,farm,field:fieldCheck,impact,review};$('#app').innerHTML='<div class="app-toolbar">'+(screenHistory.length?btn(T('رجوع →','← Back'),'data-app-back="1"','outline'):'')+btn(T('تحديث','Refresh'),'data-app-refresh="1"','outline')+'</div>'+views[page]();
  $('#footer').innerHTML='<span>'+T('BALGH · مشروع مستقل · لا ارتباط حكومي رسمي','BALGH · Independent project · No official government integration')+'</span><div class="footer-install"><button type="button" id="install" class="outline small">'+T('تثبيت التطبيق','Install app')+'</button><bdi class="footer-credit" dir="ltr">Powered by KBT</bdi><a class="footer-photo-credit" href="/photo-credits.html">'+T('حقوق الصور','Photo credits')+'</a></div>';
  updateInstall();
 }
@@ -543,6 +572,7 @@ document.addEventListener('change',e=>{
   $('#guidance').innerHTML=guide(selected);
  }
  if(el.id==='reportAreaSelect'&&el.value==='Other')$('#reportAreaManual')?.focus();
+ if(f?.id==='sharePointForm'&&el.name==='pointConsent'){pointConsent=el.checked;geoAttempt++;if(!pointConsent)pointLoc=null;pointError='';render();return;}
  if(el.id==='wasteType'&&page==='waste'&&Object.hasOwn(wasteTypes,el.value)){wasteType=el.value;render();$('#wasteType')?.focus();}
  if(el.id==='nearCat'){selected=Object.hasOwn(data,el.value)?el.value:'water';render();$('#nearCat')?.focus();}
  if(f?.id==='reportForm'&&el.name==='locationConsent'){
@@ -560,7 +590,7 @@ document.addEventListener('change',e=>{
  }
 });
 document.addEventListener('input',e=>{
- const f=e.target.form;if(f&&f.closest?.('#app')&&f.id!=='nearAreaForm')changedForms.add(f);if(f?.id==='reportForm'&&['title','description','area','areaManual'].includes(e.target.name))syncReport();
+ const f=e.target.form;if(f?.id==='sharePointForm')pointDraft={address:f.elements.pointAddress.value,note:f.elements.pointNote.value};if(f&&f.closest?.('#app')&&f.id!=='nearAreaForm')changedForms.add(f);if(f?.id==='reportForm'&&['title','description','area','areaManual'].includes(e.target.name))syncReport();
  if(f?.id==='reportForm'&&['areaManual','manualType'].includes(e.target.name)){const out=$('#ownSimilar');if(out)out.textContent='';}
  if(f?.id==='waterForm'){
   const a=f.elements.baseline.value,b=f.elements.current.value;
@@ -579,7 +609,17 @@ document.addEventListener('click',async e=>{
  if(b.disabled)return;
  const d=b.dataset;
  if(d.openWaste)return go('waste');
- if(d.wasteReport&&page==='waste'){selected='roads';return go('report');}
+ if(d.wasteReport&&['waste','home'].includes(page)){
+  pointLoc=null;pointConsent=false;pointError='';pointDraft={};return go('point');
+ }
+ if(d.pointRegular&&page==='point'){selected='roads';return go('report');}
+ if(d.pointGps&&page==='point'&&pointConsent){
+  const token=++geoAttempt;b.disabled=true;
+  const status=$('#pointGPSStatus');if(status)status.textContent=T('جارٍ طلب GPS…','Waiting for GPS…');
+  try{const location=await geo();if(page==='point'&&token===geoAttempt&&pointConsent){pointLoc=location;pointError='';}}
+  catch{if(page==='point'&&token===geoAttempt)pointError=T('تعذّر GPS. جرّب Safari مع إذن الموقع، أو بلّغ بدون GPS.','GPS unavailable. Try Safari with location permission, or report without GPS.');}
+  if(page==='point'&&token===geoAttempt)render();return;
+ }
  if(d.wasteClear&&page==='waste'){
   geoAttempt++;wasteLoc=null;wasteError='';render();return;
  }
@@ -714,6 +754,18 @@ document.addEventListener('click',async e=>{
 });
 document.addEventListener('submit',async e=>{
  const form=e.target,kind={reportForm:'report',ideaForm:'idea',waterForm:'water'}[form.id];
+ if(form.id==='sharePointForm'){
+  e.preventDefault();
+  const b=form.querySelector('button[type=submit]');if(!pointLoc||!pointConsent||!b||b.disabled)return;
+  b.disabled=true;b.setAttribute('aria-busy','true');
+  const fd=new FormData(form);
+  try{
+   await api('/api/records','POST',{kind:'report',category:'roads',pointOnly:true,title:T('موقع نفايات على الطريق','Roadside litter location'),area:'Other',manualArea:String(fd.get('pointAddress')||'').trim(),description:String(fd.get('pointNote')||'').trim(),location:pointLoc,locationConsent:true});
+   await refreshRecords();pointDraft={};pointLoc=null;pointConsent=false;go('track');toast(T('حُفظ الموقع في بلاغاتي.','Location saved in My reports.'));
+  }catch(err){toast(errText(err,'تعذّر حفظ الموقع.','Could not save the location.'),true);}
+  finally{b.disabled=false;b.removeAttribute('aria-busy');}
+  return;
+ }
  if(form.id==='wasteAreaForm'){
   e.preventDefault();if(page!=='waste')return;
   wasteArea=String(new FormData(form).get('wasteArea')||'').trim().slice(0,80);wasteLoc=null;wasteError='';geoAttempt++;

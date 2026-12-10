@@ -135,6 +135,10 @@ function recordPayload(a){
  if(!kinds.has(a.kind)||!categories.includes(a.category)||!str(a.title,120))fail(400,'Invalid record.');
  if(a.category==='other'&&(a.kind!=='report'||!str(a.manualType,80)))fail(400,'A custom issue type is required.');
  const p={title:str(a.title,120),description:str(a.description,1500),category:a.category,area:str(a.area,80),status:'open',demo:true,evidence:'self_reported'};
+ if(a.pointOnly===true){
+  if(a.kind!=='report'||a.category!=='roads'||a.before||a.after)fail(400,'Invalid location-only report.');
+  p.pointOnly=true;
+ }
  if(a.category==='other')p.manualType=str(a.manualType,80);
  if(a.kind==='report'&&str(a.manualArea,80))p.manualArea=str(a.manualArea,80);
  if(a.before){
@@ -142,7 +146,7 @@ function recordPayload(a){
   p.before=cleanPhoto(a.before);
   if(!p.before)fail(400,'Use a valid JPEG, PNG, or WebP photo.');
  }
- if(a.kind==='report'&&!p.before)fail(400,'Photo required.');
+ if(a.kind==='report'&&!p.before&&!p.pointOnly)fail(400,'Photo required.');
  if(a.after){
   if(a.kind!=='report'||a.afterPhotoConsent!==true)fail(400,'After photo permission is required.');
   p.after=cleanPhoto(a.after);
@@ -152,6 +156,7 @@ function recordPayload(a){
   Number.isFinite(a.location.lat)&&Math.abs(a.location.lat)<=90&&Number.isFinite(a.location.lon)&&Math.abs(a.location.lon)<=180) {
   p.location={lat:a.location.lat,lon:a.location.lon};p.locationConsent=true;
  }
+ if(p.pointOnly&&!p.location)fail(400,'GPS location and permission are required.');
  if(a.kind==='water'){
   p.baseline=number(a.baseline);p.current=number(a.current);
   if(p.baseline===null||p.current===null)fail(400,'Invalid readings.');
@@ -264,7 +269,7 @@ async function dispatch(req,res,url,origin,db,opts){
   // A common proxy may serve many users; the loose shared ceiling limits automated disk flooding.
   await limit(db,'create-network:'+req.socket.remoteAddress,400,3600);
   const p=recordPayload(a),id=randomUUID(),created=timestamp();
-  const review=a.kind==='report'&&a.reviewConsent===true;
+  const review=a.kind==='report'&&!p.pointOnly&&a.reviewConsent===true;
   const publish=a.kind==='idea'&&a.publishConsent===true;
   await db.tx(async client=>{
    await client.run('INSERT INTO records(id,owner,kind,payload,created) VALUES(?,?,?,?,?)',id,owner.actor,a.kind,JSON.stringify(p),created);
@@ -291,6 +296,7 @@ async function dispatch(req,res,url,origin,db,opts){
    const row=await client.get(`SELECT ${select} FROM ${WITH_META} WHERE ${owns}`,resolve[1],owner.actor,owner.raw);
    if(!row||row.kind!=='report')fail(404,'Not found.');
    const p=privatePayload(row);
+   if(p.pointOnly)fail(409,'Location-only reports do not include resolution evidence.');
    if(['resolved','rejected'].includes(p.status))fail(409,'Case is already closed.');
    delete p.version;delete p.publishConsent;delete p.reviewConsent;
    p.status='resolved';p.after=after;p.note=note;p.resolvedAt=timestamp();
