@@ -17,4 +17,7 @@ jobs:
       - run: npm install --no-save --package-lock=false --ignore-scripts playwright@1.56.1
       - run: npx playwright install --with-deps chromium
       - run: node scripts/prepare-vision.mjs
+      - run: npm install --no-save --package-lock=false --ignore-scripts @huggingface/transformers@3.8.1 playwright@1.56.1
+      - run: node tests/vision-native.mjs
       - run: node tests/vision-smoke.mjs
+        if: ${{ always() }}

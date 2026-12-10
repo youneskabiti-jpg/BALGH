@@ -20,6 +20,8 @@ try {
  const result=await page.evaluate(async()=>{
   const worker=new Worker('/vision-v1/worker.js',{type:'module'});
   let n=0;
+  await new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(Error('Worker never initialized')),15000);worker.addEventListener('message',e=>{if(e.data?.workerReady){clearTimeout(timeout);resolve();}});worker.addEventListener('error',e=>{clearTimeout(timeout);reject(Error(e.message||'Worker initialization error'));});});
+  worker.addEventListener('message',e=>{if(e.data?.stage)console.error('Vision stage: '+e.data.stage);});
   const analyze=file=>new Promise((resolve,reject)=>{
    const job=++n;
    const timer=setTimeout(()=>reject(Error('model timed out')),125000);
@@ -50,7 +52,7 @@ try {
    const out=[];
    for(const [name,expected,file] of dataset){
     const r=await analyze(file);
-    if(r.unavailable)throw Error('On-device model reported unavailable');
+    if(r.unavailable)throw Error('On-device model reported unavailable: '+(r.reason||'runtime'));
     out.push({name,expected,predicted:r.category});
    }
    return out;

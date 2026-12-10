@@ -29,16 +29,20 @@ function choose(rows){
  return winner;
 }
 let model=null,busy=false;
+self.postMessage({workerReady:true});
 self.onmessage=async({data})=>{
  if(busy||!Number.isSafeInteger(data?.job)||!(data.file instanceof Blob)||
     !['image/jpeg','image/png','image/webp'].includes(data.file.type)||
-    data.file.size<1||data.file.size>2_000_000)return;
+    data.file.size<1||data.file.size>2_000_000){self.postMessage({job:data?.job,unavailable:true,reason:'unsupported input'});return;}
  busy=true;const job=data.job;
  try{
   if(!model)model=pipeline('zero-shot-image-classification','balgh-tinyclip', {dtype:'q8',device:'wasm'})
     .catch(e=>{model=null;throw e;});
+  self.postMessage({stage:'decoding'});
   const image=await RawImage.fromBlob(data.file);
-  const rows=await (await model)(image,labels,{hypothesis_template:'A photo of {}.'});
+  self.postMessage({stage:'awaiting model'});
+  const engine=await model;self.postMessage({stage:'classifying'});
+  const rows=await engine(image,labels,{hypothesis_template:'A photo of {}.'});
   self.postMessage({job,category:choose(rows)});
  }catch(e){ console.error('Vision inference could not start:', e?.message || e?.name || 'Worker runtime error'); self.postMessage({job,unavailable:true}); }
  finally{busy=false;}
