@@ -37,3 +37,5 @@
 .footer-install{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}.footer-credit{font-weight:700;white-space:nowrap}
 
 .tile.tile-selected{outline:3px solid #1c684f;outline-offset:3px}
+
+.app-toolbar{display:flex;gap:.55rem;flex-wrap:wrap;margin-block:.65rem .3rem}.app-toolbar button{min-height:44px}

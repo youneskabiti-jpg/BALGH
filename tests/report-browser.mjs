@@ -151,6 +151,16 @@ try {
  await report.locator('[data-delete-report]').click();
  assert.equal((await deleting).status(),200);
  await report.waitFor({state:'detached'});
+ await nav('report');
+ await form.locator('[name=title]').fill('Unsaved refresh fixture');
+ page.once('dialog',dialog=>dialog.dismiss());
+ await page.locator('[data-app-refresh]').click();
+ assert.equal(await form.locator('[name=title]').inputValue(),'Unsaved refresh fixture');
+ page.once('dialog',dialog=>dialog.accept());
+ await Promise.all([page.waitForEvent('load'),page.locator('[data-app-refresh]').click()]);
+ await form.waitFor();
+ assert.equal(await form.locator('[name=title]').inputValue(),'');
+ assert.equal(await page.locator('#nav [aria-current=page]').getAttribute('data-go'),'report');
  assert.deepEqual(errors,[]);
  console.log('390px Chromium: long-press swap, keyboard swap, intermediate cards unchanged, visitor isolation, saved order and report regression passed');
 } finally {

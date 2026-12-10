@@ -62,7 +62,29 @@ async function load(p){
   if(version===loadCount&&page===p&&['review','ideas','impact','near'].includes(p))render();
  }catch(e){if(version!==loadCount)return;if(p==='near'){dirStatus=T('تعذّر تحميل الدليل المعتمد. استخدم TAMM كبديل.','Verified directory unavailable. Use TAMM as a fallback.');render();}else toast(errText(e,'تعذّر تحميل البيانات.','Could not load data.'),true);}
 }
-const screenHistory=[];
+const screenHistory=[],changedForms=new WeakSet();
+const refreshKey='balgh-refresh-view-v1';
+function restoreRefreshView(){
+ try{
+  const saved=JSON.parse(sessionStorage.getItem(refreshKey)||'null');
+  sessionStorage.removeItem(refreshKey);
+  if(saved&&Object.hasOwn(pageNames,saved.page)){
+   page=saved.page;
+   if(Array.isArray(saved.history))screenHistory.push(...saved.history.filter(x=>typeof x==='string'&&Object.hasOwn(pageNames,x)).slice(-30));
+  }
+ }catch{}
+}
+function refreshFromApp(){
+ const app=$('#app');if(!app)return;
+ if(app.querySelector('form [aria-busy="true"]')){
+  toast(T('انتظر حتى يكتمل حفظ البيانات قبل التحديث.','Wait for saving to finish before refreshing.'));return;
+ }
+ const typedDraft=['title','description','areaManual','manualType'].some(key=>Boolean(reportDraft[key]?.trim()));
+ const pending=typedDraft||[...app.querySelectorAll('form')].some(form=>changedForms.has(form));
+ if(pending&&!window.confirm(T('التحديث سيمسح المدخلات غير المحفوظة. هل تريد المتابعة؟','Refreshing clears unsaved inputs. Continue?')))return;
+ try{sessionStorage.setItem(refreshKey,JSON.stringify({page,history:screenHistory}));}catch{}
+ window.location.reload();
+}
 function backInApp(){
  const previous=screenHistory.at(-1);
  if(!previous)return;
@@ -433,7 +455,7 @@ function render(){
  $('#skip').textContent=T('تخطّ إلى المحتوى','Skip to content');
  $('#nav').setAttribute('aria-label',T('القائمة الرئيسية','Main navigation'));
  $('#nav').innerHTML=Object.entries(pageNames).map(([k,label])=>btn(tr(label),'data-go="'+k+'"'+(page===k?' aria-current="page"':''),page===k?'active':'')).join('');
- const views={home,report,track,near,ideas,farm,field:fieldCheck,impact,review};$('#app').innerHTML=(screenHistory.length?'<div class="app-back">'+btn(T('رجوع →','← Back'),'data-app-back="1"','outline')+'</div>':'')+views[page]();
+ const views={home,report,track,near,ideas,farm,field:fieldCheck,impact,review};$('#app').innerHTML='<div class="app-toolbar">'+(screenHistory.length?btn(T('رجوع →','← Back'),'data-app-back="1"','outline'):'')+btn(T('تحديث','Refresh'),'data-app-refresh="1"','outline')+'</div>'+views[page]();
  $('#footer').innerHTML='<span>'+T('BALGH · مشروع مستقل · لا ارتباط حكومي رسمي','BALGH · Independent project · No official government integration')+'</span><div class="footer-install"><button type="button" id="install" class="outline small">'+T('تثبيت التطبيق','Install app')+'</button><bdi class="footer-credit" dir="ltr">Powered by KBT (Ayla-Rana)</bdi></div>';
  updateInstall();
 }
@@ -484,6 +506,7 @@ function localExport(){
 function geostate(message){const s=$('#gpsStatus');if(s)s.textContent=message;}
 document.addEventListener('change',e=>{
  const el=e.target,f=el.form;
+ if(f&&f.closest?.('#app')&&f.id!=='nearAreaForm')changedForms.add(f);
  if(f?.id==='reportForm'&&['category','area','locationConsent'].includes(el.name)){const out=$('#ownSimilar');if(out)out.textContent='';}
  if(el.id==='cat'){
   selected=Object.hasOwn(data,el.value)?el.value:'water';
@@ -507,7 +530,7 @@ document.addEventListener('change',e=>{
  }
 });
 document.addEventListener('input',e=>{
- const f=e.target.form;if(f?.id==='reportForm'&&['title','description','area','areaManual'].includes(e.target.name))syncReport();
+ const f=e.target.form;if(f&&f.closest?.('#app')&&f.id!=='nearAreaForm')changedForms.add(f);if(f?.id==='reportForm'&&['title','description','area','areaManual'].includes(e.target.name))syncReport();
  if(f?.id==='reportForm'&&['areaManual','manualType'].includes(e.target.name)){const out=$('#ownSimilar');if(out)out.textContent='';}
  if(f?.id==='waterForm'){
   const a=f.elements.baseline.value,b=f.elements.current.value;
@@ -572,6 +595,7 @@ document.addEventListener('click',async e=>{
   const status=slot.querySelector('.photo-status');if(status)status.textContent=T('لم تُضف صورة بعد.','No photo added yet.');
   b.hidden=true;slot.querySelector('input[type=file]')?.focus();return;
  }
+ if(d.appRefresh)return refreshFromApp();
  if(d.appBack)return backInApp();
  if(d.go)return go(d.go);
  if(d.category&&Object.hasOwn(data,d.category)){selected=d.category;return go('report');}
@@ -717,7 +741,7 @@ window.addEventListener('appinstalled',()=>{installPrompt=null;updateInstall();}
 if('serviceWorker' in navigator&&window.isSecureContext)navigator.serviceWorker.register('/sw.js').catch(()=>{});
 $('#lang').addEventListener('click',()=>{syncReport();geoAttempt++;reportLoc=null;lang=T('en','ar');try{localStorage.setItem('balgh-lang',lang);}catch{}render();});
 const reviewDetails=new Map();
-render();
+restoreRefreshView();render();if(page!=='home')void load(page);
 refreshRecords().then(()=>{
  if(['track','farm','impact'].includes(page)&&!document.querySelector('form:focus-within'))render();
 }).catch(()=>toast(T('تعذّر الاتصال بالخادم. جرّب مرة أخرى لاحقًا.','Could not reach the server. Try again later.'),true));
