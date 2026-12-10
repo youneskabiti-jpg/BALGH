@@ -120,7 +120,7 @@ function sharePanel(key,summary){
 function reportCard(r,review=false){
  const p=r.payload||r, id=esc(r.id);
  const revokeOptions=review?[]:[
-  ...(p.location?[['location',T('احذف الموقع الدقيق','Remove precise location')]]:[]),
+  ...(p.location||p.manualArea?[['location',T('احذف الموقع المحفوظ يدويًا أو بالإحداثيات','Remove saved coordinates or typed area')]]:[]),
   ...(validImage(p.before)||validImage(p.after)?[['photos',T('احذف الصور','Remove photos')]]:[]),
   ...(p.reviewConsent?[['review',T('اسحب مشاركة المراجع','Withdraw reviewer access')]]:[])
  ];
@@ -135,7 +135,7 @@ function reportCard(r,review=false){
   update='<details class="panel-disclosure"><summary>'+T('أضف دليل المعالجة','Add resolution evidence')+'</summary><form data-resolve="'+id+'" class="subform">'+
    text(T('ماذا تغيّر؟','What changed?'),'note','required maxlength="1000"',afterDraft.get(r.id)||'')+photoFields('after')+'<button type="submit">'+T('وثّق المعالجة ذاتيًا','Document resolution')+'</button></form></details>';
  }
- return '<article class="card report-card"><div class="row"><span class="tag">'+esc(statusToText(p.status))+'</span><span class="tag neutral">'+esc(evidenceLabel(p))+'</span></div><h3>'+esc(p.title)+'</h3><p class="small">'+esc(areaName(p.area))+' • '+esc(String(r.created||'').slice(0,10))+' • '+id.slice(0,8)+'</p><p>'+esc(p.description)+'</p>'+photoPair(p)+(p.note?'<p class="note">'+esc(p.note)+'</p>':'')+update+privacy+(!review?'<p>'+btn(T('حذف البلاغ','Delete report'),'data-delete-report="'+id+'"','outline')+'</p>':'')+(!review&&/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(r.id)?sharePanel('share-'+r.id,shareSummary(r)):'')+'</article>';
+ return '<article class="card report-card"><div class="row"><span class="tag">'+esc(statusToText(p.status))+'</span><span class="tag neutral">'+esc(evidenceLabel(p))+'</span></div><h3>'+esc(p.title)+'</h3><p class="small">'+esc(p.manualArea||areaName(p.area))+' • '+esc(String(r.created||'').slice(0,10))+' • '+id.slice(0,8)+'</p><p>'+esc(p.description)+'</p>'+photoPair(p)+(p.note?'<p class="note">'+esc(p.note)+'</p>':'')+update+privacy+(!review?'<p>'+btn(T('حذف البلاغ','Delete report'),'data-delete-report="'+id+'"','outline')+'</p>':'')+(!review&&/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(r.id)?sharePanel('share-'+r.id,shareSummary(r)):'')+'</article>';
 }
 function track(){
  const rs=records.filter(r=>r.kind==='report');
@@ -408,8 +408,9 @@ document.addEventListener('submit',async e=>{
  const get=n=>String(fd.get(n)||'');
  try{
   if(kind){
-   const payload={kind,title:get('title'),area:(kind==='report'?get('areaManual').trim():'')||get('area'),description:get('description'),category:kind==='water'?'farm':get('category')};
+   const payload={kind,title:get('title'),area:get('area'),description:get('description'),category:kind==='water'?'farm':get('category')};
    if(kind==='report'){
+    if(get('areaManual').trim())payload.manualArea=get('areaManual').trim();
     if(!fd.has('photoConsent'))throw Error(T('وافق على حفظ الصورة أولًا.','Consent to storing the photo first.'));
     payload.photoConsent=true;payload.evidence='self_reported';payload.before=await photo(fileFor(form,'before'));
     payload.reviewConsent=fd.has('reviewConsent');
