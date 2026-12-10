@@ -1,7 +1,7 @@
-name: BALGH location and desert help verification
+name: BALGH rescue card verification
 on:
   push:
-    branches: [location-fallback-beta]
+    branches: [rescue-card-beta]
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,6 +15,7 @@ jobs:
         with:
           node-version: '24'
       - run: echo "bb6f356c31881955602929f2f9033d2053d63b382baf7c795702fd3adc4942cf  public/balgh-roads-v1.json.gz" | sha256sum -c -
+      - run: echo "ca22a1df800a46061e20dba58b57726909507ced3f233c9bfec097a158a151d7  public/desert-recovery.webp" | sha256sum -c -
       - run: npm ci --ignore-scripts
       - run: npm test
       - run: node tests/field-share.mjs && node tests/report-controls.mjs && node tests/report-experience.mjs

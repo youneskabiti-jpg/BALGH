@@ -17,8 +17,8 @@ jobs:
           base=https://balgh-production.up.railway.app
           for attempt in {1..24}; do
             if curl --fail --silent --show-error --max-time 8 "$base/" -o /tmp/balgh-live.html &&
-               grep -q 'app.js?v=location-fallback1' /tmp/balgh-live.html &&
-               curl --fail --silent --show-error --max-time 8 "$base/app.js?v=location-fallback1" -o /tmp/balgh-live.js &&
+               grep -q 'app.js?v=rescue-card1' /tmp/balgh-live.html &&
+               curl --fail --silent --show-error --max-time 8 "$base/app.js?v=rescue-card1" -o /tmp/balgh-live.js &&
                cmp -s public/app.js /tmp/balgh-live.js &&
                curl --fail --silent --show-error --max-time 12 "$base/balgh-install-qr.svg" -o /tmp/balgh-live-qr.svg &&
                cmp -s public/balgh-install-qr.svg /tmp/balgh-live-qr.svg &&
@@ -28,6 +28,8 @@ jobs:
                cmp -s public/issue-examples.png /tmp/balgh-photos.png &&
                curl --fail --silent --show-error --max-time 15 "$base/road-public-litter.png" -o /tmp/balgh-roads.png &&
                cmp -s public/road-public-litter.png /tmp/balgh-roads.png &&
+               curl --fail --silent --show-error --max-time 15 "$base/desert-recovery.webp" -o /tmp/balgh-rescue.webp &&
+               cmp -s public/desert-recovery.webp /tmp/balgh-rescue.webp &&
                curl --fail --silent --show-error --max-time 8 "$base/health" -o /tmp/balgh-health.json &&
                jq -e '.ok == true and .database == "postgresql" and .syntheticOnly == true' /tmp/balgh-health.json >/dev/null; then
               echo "Public app asset matches this commit; anonymous HTTPS and PostgreSQL health passed."
