@@ -269,6 +269,23 @@ test('isolated HTTP authorization, public tracking and administrative audit',{sk
   status(await act(closer,'close'),200,201);
   assert.equal((await detail(owner)).status,'closed');
   status(await act(owner,'reply',{text:'closed must not be mutable'}),400,403,409,422);
+  const scheduled=await detail(owner);
+  assert.equal(Date.parse(scheduled.followupAt)-Date.parse(scheduled.updatedAt),7*86400000);
+  assert.equal(scheduled.canRecordRecurrence,true);
+  const due=status(await get(owner,adminPath+'/followups'),200);
+  assert.ok(!containsDeep(due,scheduled.reference),'Newly closed report is not due yet');
+  status(await act(closer,'recur',{prevention:'Synthetic blocked note'}),403,404);
+  status(await act(owner,'recur',{prevention:'   '}),400,422);
+  const recurrenceNote='Fictional recurrence: place a labelled collection point';
+  status(await act(owner,'recur',{prevention:recurrenceNote}),200);
+  const reopened=await detail(owner);
+  assert.equal(reopened.status,'in_review');
+  assert.equal(reopened.reference,scheduled.reference);
+  assert.equal(reopened.followupAt,null);
+  assert.ok(containsDeep(reopened.internalNotes,recurrenceNote)||reopened.internalNotes.some(x=>x.text.endsWith(recurrenceNote)));
+  status(await act(owner,'recur',{prevention:recurrenceNote}),409);
+  const trackingAfterReopen=status(await post({},'/api/tracking',tracking),200);
+  assert.ok(!JSON.stringify(trackingAfterReopen).includes(recurrenceNote));
 
   const adder=await fixtureUser('staff-adder',['addStaff']);
   status(await post(adder,invitePath,{...scope,name:'Denied grant through invite',username:'demo-add-invalid',...contact('add-invalid')}),403,404);
