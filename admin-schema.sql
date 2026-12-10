@@ -1,0 +1,290 @@
+-- BALGH Admin Portal: isolated PostgreSQL staging schema.
+-- Run as the dedicated staging schema owner, never as the HTTP runtime role.
+-- A separately provisioned balgh_admin_runtime login must be NOINHERIT and NOBYPASSRLS.
+-- Trusted application transactions set actor_id, tracking_digest and intake LOCAL to the transaction.
+BEGIN;
+DO $guard$
+DECLARE runtime pg_catalog.pg_roles%ROWTYPE;
+BEGIN
+  IF current_database() <> 'balgh_admin_staging' THEN
+    RAISE EXCEPTION 'Only the standalone balgh_admin_staging database is eligible';
+  END IF;
+  SELECT * INTO runtime FROM pg_catalog.pg_roles WHERE rolname='balgh_admin_runtime';
+  IF NOT FOUND OR runtime.rolsuper OR runtime.rolbypassrls OR runtime.rolinherit
+     OR runtime.rolcreaterole OR runtime.rolcreatedb OR runtime.rolreplication
+     OR NOT runtime.rolcanlogin OR current_user='balgh_admin_runtime'
+     OR EXISTS (SELECT 1 FROM pg_catalog.pg_auth_members WHERE member=runtime.oid) THEN
+    RAISE EXCEPTION 'Isolated admin runtime must be a distinct unprivileged login with no role memberships';
+  END IF;
+END
+$guard$;
+
+CREATE TABLE admin_organizations (
+  id text PRIMARY KEY,
+  name text NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 140),
+  type text NOT NULL CHECK (type IN ('authority','volunteer')),
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','active','suspended')),
+  areas text[] NOT NULL DEFAULT '{}',
+  categories text[] NOT NULL DEFAULT '{}',
+  synthetic boolean NOT NULL DEFAULT false,
+  approved_evidence text,
+  CHECK (status <> 'active' OR (synthetic AND coalesce(length(trim(approved_evidence)),0) > 0))
+);
+
+CREATE TABLE admin_staff (
+  id text PRIMARY KEY,
+  username text NOT NULL UNIQUE CHECK (length(username) BETWEEN 3 AND 100),
+  name text NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 140),
+  role text NOT NULL CHECK (role IN ('owner','staff','authority','volunteer')),
+  status text NOT NULL DEFAULT 'invited' CHECK (status IN ('invited','active','suspended')),
+  permissions text[] NOT NULL DEFAULT '{}' CHECK (permissions <@ ARRAY[
+    'viewReports','viewPhotos','viewExactGps','replyToReporter','addInternalComments',
+    'uploadAfterPhotos','assignReports','changeReportStatus','closeReports','addStaff','managePermissions'
+  ]::text[]),
+  areas text[] NOT NULL DEFAULT '{}',
+  categories text[] NOT NULL DEFAULT '{}',
+  organization_id text REFERENCES admin_organizations(id),
+  password_hash text,
+  totp_secret text,
+  last_step bigint NOT NULL DEFAULT -1 CHECK (last_step >= -1),
+  CHECK ((role IN ('authority','volunteer')) = (organization_id IS NOT NULL)),
+  CHECK (status <> 'active' OR (password_hash IS NOT NULL AND totp_secret IS NOT NULL))
+);
+CREATE UNIQUE INDEX admin_single_owner_idx ON admin_staff ((role)) WHERE role='owner';
+
+CREATE TABLE admin_invites (
+  digest text PRIMARY KEY CHECK (digest ~ '^[0-9a-f]{64}$'),
+  staff_id text NOT NULL REFERENCES admin_staff(id),
+  secret_encrypted text,
+  expires_at bigint NOT NULL,
+  used_at bigint
+);
+CREATE INDEX admin_invites_staff_idx ON admin_invites(staff_id);
+CREATE TABLE admin_sessions (
+  digest text PRIMARY KEY CHECK (digest ~ '^[0-9a-f]{64}$'),
+  staff_id text NOT NULL REFERENCES admin_staff(id),
+  csrf_digest text CHECK (csrf_digest IS NULL OR csrf_digest ~ '^[0-9a-f]{64}$'),
+  expires_at bigint NOT NULL
+);
+CREATE INDEX admin_sessions_staff_idx ON admin_sessions(staff_id);
+CREATE TABLE admin_attempts (
+  key text PRIMARY KEY,
+  count integer NOT NULL CHECK (count >= 0),
+  window_at bigint NOT NULL
+);
+
+CREATE TABLE admin_reports (
+  id text PRIMARY KEY,
+  reference text NOT NULL UNIQUE CHECK (length(reference) BETWEEN 6 AND 80),
+  tracking_digest text NOT NULL UNIQUE CHECK (tracking_digest ~ '^[0-9a-f]{64}$'),
+  title text NOT NULL CHECK (length(trim(title)) BETWEEN 1 AND 120),
+  description text NOT NULL DEFAULT '' CHECK (length(description)<=1500),
+  area text NOT NULL CHECK (length(trim(area)) BETWEEN 1 AND 100),
+  category text NOT NULL CHECK (length(trim(category)) BETWEEN 1 AND 80),
+  status text NOT NULL DEFAULT 'open' CHECK (status IN ('open','in_review','resolved','closed')),
+  assigned_to text REFERENCES admin_staff(id),
+  organization_id text REFERENCES admin_organizations(id),
+  created_at text NOT NULL,
+  updated_at text NOT NULL
+);
+CREATE INDEX admin_reports_assignee_idx ON admin_reports(assigned_to,area,category);
+CREATE INDEX admin_reports_organization_idx ON admin_reports(organization_id,area,category);
+CREATE TABLE admin_gps (
+  report_id text PRIMARY KEY REFERENCES admin_reports(id) ON DELETE CASCADE,
+  lat double precision NOT NULL CHECK (lat BETWEEN -90 AND 90),
+  lon double precision NOT NULL CHECK (lon BETWEEN -180 AND 180)
+);
+CREATE TABLE admin_photos (
+  id text PRIMARY KEY,
+  report_id text NOT NULL REFERENCES admin_reports(id) ON DELETE CASCADE,
+  kind text NOT NULL CHECK (kind IN ('before','after')),
+  shared boolean NOT NULL DEFAULT false CHECK (NOT shared OR kind='after'),
+  mime text NOT NULL CHECK (mime IN ('image/jpeg','image/png','image/webp')),
+  data bytea NOT NULL CHECK (octet_length(data) BETWEEN 1 AND 15000000),
+  at text NOT NULL
+);
+CREATE INDEX admin_photos_report_idx ON admin_photos(report_id);
+CREATE TABLE admin_messages (
+  id text PRIMARY KEY,
+  report_id text NOT NULL REFERENCES admin_reports(id) ON DELETE CASCADE,
+  kind text NOT NULL CHECK (kind IN ('reply','internal')),
+  body text NOT NULL CHECK (length(trim(body)) BETWEEN 1 AND 2000),
+  at text NOT NULL,
+  actor text NOT NULL REFERENCES admin_staff(id)
+);
+CREATE INDEX admin_messages_report_idx ON admin_messages(report_id,kind,at);
+CREATE TABLE admin_events (
+  id text PRIMARY KEY,
+  report_id text REFERENCES admin_reports(id),
+  actor text NOT NULL,
+  action text NOT NULL CHECK (length(trim(action)) BETWEEN 1 AND 80),
+  reference text,
+  at text NOT NULL,
+  detail text CHECK (detail IS NULL OR length(detail)<=1000)
+);
+CREATE INDEX admin_events_report_idx ON admin_events(report_id,at);
+
+CREATE FUNCTION balgh_admin_actor_id() RETURNS text
+LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
+  SELECT nullif(current_setting('balgh.actor_id',true),'')
+$$;
+CREATE FUNCTION balgh_admin_is_reporter(digest text) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
+  SELECT balgh_admin_actor_id() IS NULL
+    AND digest=coalesce(nullif(current_setting('balgh.tracking_digest',true),''),'')
+$$;
+CREATE FUNCTION balgh_admin_is_intake() RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
+  SELECT balgh_admin_actor_id() IS NULL AND current_setting('balgh.intake',true)='on'
+$$;
+CREATE FUNCTION balgh_admin_report_has(p_area text,p_category text,p_assignee text,p_org text,p_perm text) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM admin_staff s LEFT JOIN admin_organizations o ON o.id=s.organization_id
+    WHERE s.id=balgh_admin_actor_id() AND s.status='active'
+      AND 'viewReports'=ANY(s.permissions) AND p_perm=ANY(s.permissions)
+      AND (s.role='owner' OR (
+        p_area=ANY(s.areas) AND p_category=ANY(s.categories)
+        AND ((s.role='staff' AND p_assignee=s.id AND p_org IS NULL)
+          OR (s.role IN ('authority','volunteer') AND o.type=s.role AND o.synthetic AND o.status='active'
+            AND coalesce(length(trim(o.approved_evidence)),0)>0 AND o.id=p_org
+            AND p_area=ANY(o.areas) AND p_category=ANY(o.categories)
+            AND (p_assignee IS NULL OR p_assignee=s.id)))
+      ))
+  )
+$$;
+CREATE FUNCTION balgh_admin_is_auditor() RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
+  SELECT EXISTS (SELECT 1 FROM admin_staff WHERE id=balgh_admin_actor_id()
+    AND status='active' AND role='owner' AND 'managePermissions'=ANY(permissions))
+$$;
+
+ALTER TABLE admin_reports ENABLE ROW LEVEL SECURITY;
+ALTER TABLE admin_reports FORCE ROW LEVEL SECURITY;
+CREATE POLICY balgh_reports_read ON admin_reports FOR SELECT USING (
+  balgh_admin_is_reporter(tracking_digest)
+  OR balgh_admin_report_has(area,category,assigned_to,organization_id,'viewReports')
+);
+CREATE POLICY balgh_reports_intake ON admin_reports FOR INSERT WITH CHECK (
+  balgh_admin_is_intake() AND balgh_admin_is_reporter(tracking_digest)
+  AND status='open' AND assigned_to IS NULL AND organization_id IS NULL
+);
+-- UPDATE access starts in the prior scoped view; the trigger authorizes each changed field
+-- against the prior row. WITH CHECK permits only the new owner/assignee to see a handed-off row.
+CREATE POLICY balgh_reports_mutation ON admin_reports FOR UPDATE USING (
+  balgh_admin_report_has(area,category,assigned_to,organization_id,'viewReports')
+) WITH CHECK (balgh_admin_actor_id() IS NOT NULL);
+
+CREATE FUNCTION balgh_admin_report_update_check() RETURNS trigger
+LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$
+BEGIN
+  IF (NEW.id,NEW.reference,NEW.tracking_digest,NEW.title,NEW.description,NEW.area,NEW.category,NEW.created_at)
+      IS DISTINCT FROM
+     (OLD.id,OLD.reference,OLD.tracking_digest,OLD.title,OLD.description,OLD.area,OLD.category,OLD.created_at) THEN
+    RAISE insufficient_privilege USING MESSAGE='Report intake fields cannot be changed by administration';
+  END IF;
+  IF OLD.status='closed' AND NEW IS DISTINCT FROM OLD THEN
+    RAISE insufficient_privilege USING MESSAGE='Closed reports are read-only';
+  END IF;
+  IF NEW.status IS DISTINCT FROM OLD.status AND NOT balgh_admin_report_has(OLD.area,OLD.category,OLD.assigned_to,OLD.organization_id,
+      CASE WHEN NEW.status='closed' THEN 'closeReports' ELSE 'changeReportStatus' END) THEN
+    RAISE insufficient_privilege USING MESSAGE='Missing report status permission';
+  END IF;
+  IF (NEW.assigned_to,NEW.organization_id) IS DISTINCT FROM (OLD.assigned_to,OLD.organization_id) THEN
+    IF NOT balgh_admin_report_has(OLD.area,OLD.category,OLD.assigned_to,OLD.organization_id,'assignReports') THEN
+      RAISE insufficient_privilege USING MESSAGE='Missing report assignment permission';
+    END IF;
+    IF NEW.organization_id IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM admin_organizations o WHERE o.id=NEW.organization_id AND o.status='active'
+        AND o.synthetic AND coalesce(length(trim(o.approved_evidence)),0)>0
+        AND OLD.area=ANY(o.areas) AND OLD.category=ANY(o.categories)
+    ) THEN
+      RAISE insufficient_privilege USING MESSAGE='Organization is not eligible for this report';
+    END IF;
+    IF NEW.assigned_to IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM admin_staff s LEFT JOIN admin_organizations o ON o.id=s.organization_id
+      WHERE s.id=NEW.assigned_to AND s.status='active' AND 'viewReports'=ANY(s.permissions)
+        AND (s.role='owner' OR (OLD.area=ANY(s.areas) AND OLD.category=ANY(s.categories)
+          AND ((s.role='staff' AND NEW.organization_id IS NULL)
+            OR (s.role IN ('authority','volunteer') AND NEW.organization_id=o.id AND o.type=s.role))))
+    ) THEN
+      RAISE insufficient_privilege USING MESSAGE='Staff member is not eligible for this report';
+    END IF;
+  END IF;
+  IF NEW.updated_at IS DISTINCT FROM OLD.updated_at
+     AND (NEW.assigned_to,NEW.organization_id,NEW.status) IS NOT DISTINCT FROM (OLD.assigned_to,OLD.organization_id,OLD.status) THEN
+    IF NOT (
+      balgh_admin_report_has(OLD.area,OLD.category,OLD.assigned_to,OLD.organization_id,'replyToReporter')
+      OR balgh_admin_report_has(OLD.area,OLD.category,OLD.assigned_to,OLD.organization_id,'addInternalComments')
+      OR balgh_admin_report_has(OLD.area,OLD.category,OLD.assigned_to,OLD.organization_id,'uploadAfterPhotos')
+      OR balgh_admin_report_has(OLD.area,OLD.category,OLD.assigned_to,OLD.organization_id,'assignReports')
+      OR balgh_admin_report_has(OLD.area,OLD.category,OLD.assigned_to,OLD.organization_id,'changeReportStatus')
+      OR balgh_admin_report_has(OLD.area,OLD.category,OLD.assigned_to,OLD.organization_id,'closeReports')
+    ) THEN
+      RAISE insufficient_privilege USING MESSAGE='Missing report update permission';
+    END IF;
+  END IF;
+  RETURN NEW;
+END
+$$;
+CREATE TRIGGER admin_report_update_guard BEFORE UPDATE ON admin_reports
+  FOR EACH ROW EXECUTE FUNCTION balgh_admin_report_update_check();
+
+ALTER TABLE admin_gps ENABLE ROW LEVEL SECURITY;
+ALTER TABLE admin_gps FORCE ROW LEVEL SECURITY;
+CREATE POLICY balgh_gps_read ON admin_gps FOR SELECT USING (
+  EXISTS (SELECT 1 FROM admin_reports r WHERE r.id=report_id
+    AND balgh_admin_report_has(r.area,r.category,r.assigned_to,r.organization_id,'viewExactGps'))
+);
+CREATE POLICY balgh_gps_intake ON admin_gps FOR INSERT WITH CHECK (
+  balgh_admin_is_intake() AND EXISTS (SELECT 1 FROM admin_reports r WHERE r.id=report_id
+    AND balgh_admin_is_reporter(r.tracking_digest))
+);
+
+ALTER TABLE admin_photos ENABLE ROW LEVEL SECURITY;
+ALTER TABLE admin_photos FORCE ROW LEVEL SECURITY;
+CREATE POLICY balgh_photos_read ON admin_photos FOR SELECT USING (
+  EXISTS (SELECT 1 FROM admin_reports r WHERE r.id=report_id AND (
+    (kind='after' AND shared AND balgh_admin_is_reporter(r.tracking_digest))
+    OR balgh_admin_report_has(r.area,r.category,r.assigned_to,r.organization_id,'viewPhotos')
+  ))
+);
+CREATE POLICY balgh_photos_create ON admin_photos FOR INSERT WITH CHECK (
+  EXISTS (SELECT 1 FROM admin_reports r WHERE r.id=report_id AND r.status<>'closed' AND (
+    (kind='before' AND NOT shared AND balgh_admin_is_intake() AND balgh_admin_is_reporter(r.tracking_digest))
+    OR (kind='after' AND balgh_admin_report_has(r.area,r.category,r.assigned_to,r.organization_id,'uploadAfterPhotos'))
+  ))
+);
+
+ALTER TABLE admin_messages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE admin_messages FORCE ROW LEVEL SECURITY;
+CREATE POLICY balgh_messages_read ON admin_messages FOR SELECT USING (
+  EXISTS (SELECT 1 FROM admin_reports r WHERE r.id=report_id AND (
+    (kind='reply' AND (balgh_admin_is_reporter(r.tracking_digest)
+      OR balgh_admin_report_has(r.area,r.category,r.assigned_to,r.organization_id,'viewReports')))
+    OR (kind='internal' AND balgh_admin_report_has(r.area,r.category,r.assigned_to,r.organization_id,'addInternalComments'))
+  ))
+);
+CREATE POLICY balgh_messages_create ON admin_messages FOR INSERT WITH CHECK (
+  actor=balgh_admin_actor_id() AND EXISTS (SELECT 1 FROM admin_reports r WHERE r.id=report_id AND r.status<>'closed'
+    AND balgh_admin_report_has(r.area,r.category,r.assigned_to,r.organization_id,
+      CASE WHEN kind='reply' THEN 'replyToReporter' ELSE 'addInternalComments' END))
+);
+
+ALTER TABLE admin_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE admin_events FORCE ROW LEVEL SECURITY;
+CREATE POLICY balgh_events_audit ON admin_events FOR SELECT USING (balgh_admin_is_auditor());
+-- Trusted HTTP process appends events; there is no ALTER/UPDATE/DELETE grant. Allow login,
+-- reporter and rejected/unauthenticated actions without requiring a report-visible actor context.
+CREATE POLICY balgh_events_create ON admin_events FOR INSERT WITH CHECK (true);
+
+REVOKE ALL ON admin_staff,admin_organizations,admin_invites,admin_sessions,admin_attempts,
+  admin_reports,admin_gps,admin_photos,admin_messages,admin_events FROM PUBLIC;
+GRANT USAGE ON SCHEMA public TO balgh_admin_runtime;
+GRANT SELECT,INSERT,UPDATE ON admin_staff,admin_invites TO balgh_admin_runtime;
+GRANT SELECT ON admin_organizations TO balgh_admin_runtime;
+GRANT SELECT,INSERT,DELETE ON admin_sessions TO balgh_admin_runtime;
+GRANT SELECT,INSERT,UPDATE,DELETE ON admin_attempts TO balgh_admin_runtime;
+GRANT SELECT,INSERT ON admin_reports,admin_gps,admin_photos,admin_messages,admin_events TO balgh_admin_runtime;
+GRANT UPDATE (status,assigned_to,organization_id,updated_at) ON admin_reports TO balgh_admin_runtime;
+COMMIT;
