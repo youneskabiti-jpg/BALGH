@@ -1,0 +1,237 @@
+{
+  "verifiedOn": "2026-12-10",
+  "entries": [
+    {
+      "id": "ead",
+      "kind": "authority",
+      "name": {
+        "en": "Environment Agency – Abu Dhabi",
+        "ar": "هيئة البيئة – أبوظبي"
+      },
+      "note": {
+        "en": "Environmental violations, unusual beach or marine pollution, and injured wildlife. Report separately via the official form or phone; do not touch wildlife or collect unknown substances.",
+        "ar": "للبلاغات البيئية وتلوّث الشاطئ أو البحر والحيوانات المصابة. استخدم النموذج أو الرقم الرسمي، ولا تلمس الحيوان أو المواد المجهولة."
+      },
+      "area": {
+        "en": "Al Dhafra",
+        "ar": "الظفرة"
+      },
+      "phone": "800555",
+      "url": "https://www.ead.gov.ae/en/Report-a-Violation",
+      "directions": null,
+      "lat": null,
+      "lon": null,
+      "categories": [
+        "coast",
+        "wildlife",
+        "camp"
+      ]
+    },
+    {
+      "id": "taqa",
+      "kind": "authority",
+      "name": {
+        "en": "TAQA Distribution · urgent water",
+        "ar": "طاقة للتوزيع · طوارئ المياه"
+      },
+      "note": {
+        "en": "Call 992 for urgent public water network or supply incidents. Routine enquiries: 8002332. BALGH does not dispatch water.",
+        "ar": "اتصل بـ992 للأعطال العاجلة في الشبكة العامة أو إمدادات المياه. للاستفسار العام 8002332. بلّغ لا يرسل صهاريج."
+      },
+      "area": {
+        "en": "Abu Dhabi Emirate",
+        "ar": "إمارة أبوظبي"
+      },
+      "phone": "992",
+      "url": "https://www.addc.ae/en-US/home/Pages/ContactUs.aspx",
+      "directions": null,
+      "lat": null,
+      "lon": null,
+      "categories": [
+        "water",
+        "supply"
+      ]
+    },
+    {
+      "id": "tamm",
+      "kind": "authority",
+      "name": {
+        "en": "TAMM · municipal and waste services",
+        "ar": "تمّ · خدمات البلدية والنفايات"
+      },
+      "note": {
+        "en": "Ask for the appropriate local service for bulky or green waste and routine municipal cases. Do not assume any site accepts walk-ins.",
+        "ar": "اسأل عن الخدمة المحلية المناسبة للنفايات كبيرة الحجم أو الخضراء والبلاغات البلدية العادية. لا تفترض استقبال الزوار في أي منشأة."
+      },
+      "area": {
+        "en": "Al Dhafra",
+        "ar": "الظفرة"
+      },
+      "phone": "800555",
+      "url": "https://www.tamm.abudhabi/",
+      "directions": null,
+      "lat": null,
+      "lon": null,
+      "categories": [
+        "camp",
+        "coast",
+        "water"
+      ]
+    },
+    {
+      "id": "rz",
+      "kind": "recycling",
+      "name": {
+        "en": "Madinat Zayed Bus Station · plastic bottles",
+        "ar": "محطة حافلات مدينة زايد · عبوات بلاستيكية"
+      },
+      "note": {
+        "en": "Abu Dhabi Mobility announced a reverse-vending unit for empty plastic bottles at the main bus station. Call 800850 to confirm operation and accepted items before travelling.",
+        "ar": "أعلنت أبوظبي للتنقل تركيب آلة لاستقبال العبوات البلاستيكية الفارغة في محطة الحافلات الرئيسية. اتصل بـ800850 للتأكد من التشغيل والمواد المقبولة قبل الذهاب."
+      },
+      "area": {
+        "en": "Madinat Zayed",
+        "ar": "مدينة زايد"
+      },
+      "phone": "800850",
+      "url": "https://admobility.gov.ae/en/news/abu-dhabi-mobility-installs-two-new-recycling-units-in-al-ain-and-al-dhafra",
+      "directions": "https://www.google.com/maps/dir/?api=1&destination=Madinat%20Zayed%20Bus%20Station%2C%20Al%20Dhafra%2C%20Abu%20Dhabi%2C%20UAE",
+      "lat": null,
+      "lon": null,
+      "categories": [
+        "camp",
+        "coast"
+      ]
+    },
+    {
+      "id": "license",
+      "kind": "authority",
+      "name": {
+        "en": "EAD · licensed waste providers",
+        "ar": "هيئة البيئة · مزوّدو خدمات النفايات المرخّصون"
+      },
+      "note": {
+        "en": "Official provider directory. Verify a provider’s current licence, material acceptance, and public access before travelling; no walk-in location is assumed.",
+        "ar": "دليل الجهات المرخّصة. تحقّق من الترخيص والمواد المقبولة وإمكانية استقبال الجمهور قبل التوجّه."
+      },
+      "area": {
+        "en": "Abu Dhabi Emirate",
+        "ar": "إمارة أبوظبي"
+      },
+      "phone": null,
+      "url": "https://www.ead.gov.ae/en/Knowledge-Hub/Waste-Management/ESP",
+      "directions": null,
+      "lat": null,
+      "lon": null,
+      "categories": [
+        "camp",
+        "coast"
+      ]
+    },
+    {
+      "id": "adf",
+      "kind": "authority",
+      "name": {
+        "en": "ADAFSA · agricultural advice",
+        "ar": "هيئة أبوظبي للزراعة والسلامة الغذائية"
+      },
+      "note": {
+        "en": "Seek site-specific irrigation or salinity advice; photos cannot establish soil salinity or whether water is safe.",
+        "ar": "اطلب إرشادًا خاصًا بالمزرعة للري أو الملوحة؛ لا تثبت الصورة ملوحة التربة أو صلاحية المياه."
+      },
+      "area": {
+        "en": "Abu Dhabi Emirate",
+        "ar": "إمارة أبوظبي"
+      },
+      "phone": null,
+      "url": "https://adafsa.gov.ae/en/work/agricultural-sustainability/pages/default.aspx",
+      "directions": null,
+      "lat": null,
+      "lon": null,
+      "categories": [
+        "farm"
+      ]
+    },
+    {
+      "id": "liwa",
+      "kind": "service-office",
+      "name": {
+        "en": "Liwa · government service office",
+        "ar": "ليوا · مركز خدمات حكومية"
+      },
+      "note": {
+        "en": "Government service office, not an environmental drop-off.",
+        "ar": "مركز خدمات حكومية، وليس نقطة استلام نفايات."
+      },
+      "area": {
+        "en": "Liwa",
+        "ar": "ليوا"
+      },
+      "phone": "028989300",
+      "url": "https://pages.dmt.gov.ae/en/Contact-Us/All-Locations",
+      "directions": "https://www.google.com/maps/dir/?api=1&destination=23.130444%2C53.798456",
+      "lat": 23.130444,
+      "lon": 53.798456,
+      "categories": [
+        "water",
+        "camp",
+        "farm",
+        "coast"
+      ]
+    },
+    {
+      "id": "mz",
+      "kind": "service-office",
+      "name": {
+        "en": "Madinat Zayed · government service office",
+        "ar": "مدينة زايد · مركز خدمات حكومية"
+      },
+      "note": {
+        "en": "Government service office, not an environmental drop-off.",
+        "ar": "مركز خدمات حكومية، وليس نقطة استلام نفايات."
+      },
+      "area": {
+        "en": "Madinat Zayed",
+        "ar": "مدينة زايد"
+      },
+      "phone": "028989949",
+      "url": "https://pages.dmt.gov.ae/en/Contact-Us/All-Locations",
+      "directions": "https://www.google.com/maps/dir/?api=1&destination=23.674901%2C53.699556",
+      "lat": 23.674901,
+      "lon": 53.699556,
+      "categories": [
+        "water",
+        "camp",
+        "farm",
+        "coast"
+      ]
+    },
+    {
+      "id": "mirfa",
+      "kind": "service-office",
+      "name": {
+        "en": "Al Mirfa · government service office",
+        "ar": "المرفأ · مركز خدمات حكومية"
+      },
+      "note": {
+        "en": "Government service office, not an environmental drop-off.",
+        "ar": "مركز خدمات حكومية، وليس نقطة استلام نفايات."
+      },
+      "area": {
+        "en": "Al Mirfa",
+        "ar": "المرفأ"
+      },
+      "phone": "028989200",
+      "url": "https://pages.dmt.gov.ae/en/Contact-Us/All-Locations",
+      "directions": "https://www.google.com/maps/dir/?api=1&destination=24.088739%2C53.48142",
+      "lat": 24.088739,
+      "lon": 53.48142,
+      "categories": [
+        "water",
+        "camp",
+        "farm",
+        "coast"
+      ]
+    }
+  ]
+}
