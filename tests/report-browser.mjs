@@ -17,7 +17,12 @@ try {
  const errors=[];
  page.on('pageerror',error=>errors.push(error.message));
  await page.goto(home);
- assert.equal(await page.locator('.footer-install:has(#install) .footer-credit').textContent(),'Powered by KBT (Ayla-Rana)');
+ assert.equal(await page.locator('.hero a[href="/photo-credits.html"]').count(),0);
+ assert.equal(await page.locator('#footer a.footer-photo-credit').getAttribute('href'),'/photo-credits.html');
+ assert.match(await page.locator('.hero').evaluate(el=>getComputedStyle(el).backgroundImage),/liwa\.webp/);
+ const attribution=await page.request.get(home+'/photo-credits.html');
+ assert.equal(attribution.status(),200);assert.match(await attribution.text(),/greeeen2008/);
+ assert.equal(await page.locator('.footer-install:has(#install) .footer-credit').textContent(),'Powered by KBT');
  assert.equal(await page.getByText(/BALGH نموذج هاكاثون مستقل/).count(),0);
  const photos=page.locator('.tile-photo img');
  for(const element of await photos.all())await element.scrollIntoViewIfNeeded();

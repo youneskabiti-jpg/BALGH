@@ -1,7 +1,7 @@
-name: BALGH card swap verification
+name: BALGH homepage attribution verification
 on:
   push:
-    branches: [tile-swap-beta]
+    branches: [hero-copy-beta]
   workflow_dispatch:
 permissions:
   contents: read
