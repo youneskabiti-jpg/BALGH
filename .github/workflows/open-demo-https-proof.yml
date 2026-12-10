@@ -1,0 +1,28 @@
+name: BALGH live no-sign-in demo verification
+on:
+  push:
+    branches: [balgh-open-demo-https-proof]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify the fictional preview and retain the admin security boundary
+        run: |
+          set -euo pipefail
+          origin=https://postgres-staging-d9fa937c.up.railway.app
+          for i in $(seq 1 70); do
+            if curl -fsS --max-time 7 "$origin/preview" -o /tmp/balgh-preview.html &&
+               curl -fsS --max-time 7 "$origin/admin-preview.js" -o /tmp/balgh-preview.js &&
+               grep -q 'admin-preview.js' /tmp/balgh-preview.html &&
+               grep -qi 'Fictional data only' /tmp/balgh-preview.js &&
+               [ "$(curl -sS --max-time 7 "$origin/api/admin/reports" -o /dev/null -w '%{http_code}')" = 401 ] &&
+               [ "$(curl -sS --max-time 7 "$origin/api/admin/staff" -o /dev/null -w '%{http_code}')" = 401 ]; then
+              echo 'Anonymous fictional preview reached over HTTPS while report and staff data routes denied access.'
+              exit 0
+            fi
+            sleep 6
+          done
+          exit 1
