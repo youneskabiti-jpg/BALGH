@@ -178,7 +178,7 @@ $$;
 -- DDL/bootstrap owner can seed synthetic identities; the HTTP login is intentionally distinct.
 -- Auth-flow markers must be installed LOCAL only after password/TOTP or invite validation.
 CREATE FUNCTION balgh_admin_staff_write_check() RETURNS trigger
-LANGUAGE plpgsql SET search_path=pg_catalog,public AS $
+LANGUAGE plpgsql SET search_path=pg_catalog,public AS $staff_guard$
 DECLARE
   caller admin_staff%ROWTYPE;
   auth_flow text := nullif(current_setting('balgh.auth_flow',true),'');
@@ -265,7 +265,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END
-$;
+$staff_guard$;
 CREATE TRIGGER admin_staff_write_guard BEFORE INSERT OR UPDATE ON admin_staff
   FOR EACH ROW EXECUTE FUNCTION balgh_admin_staff_write_check();
 
