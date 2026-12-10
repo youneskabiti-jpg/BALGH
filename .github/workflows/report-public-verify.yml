@@ -1,0 +1,31 @@
+name: BALGH public verification
+on:
+  push:
+    branches: [railway-demo]
+permissions:
+  contents: read
+jobs:
+  public-read-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify deployed public HTML, JavaScript and PostgreSQL health
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=https://balgh-production.up.railway.app
+          for attempt in {1..24}; do
+            if curl --fail --silent --show-error --max-time 8 "$base/" -o /tmp/balgh-live.html &&
+               grep -q 'app.js?v=report-exp3' /tmp/balgh-live.html &&
+               curl --fail --silent --show-error --max-time 8 "$base/app.js?v=report-exp3" -o /tmp/balgh-live.js &&
+               cmp -s public/app.js /tmp/balgh-live.js &&
+               curl --fail --silent --show-error --max-time 8 "$base/health" -o /tmp/balgh-health.json &&
+               jq -e '.ok == true and .database == "postgresql" and .syntheticOnly == true' /tmp/balgh-health.json >/dev/null; then
+              echo "Public app asset matches this commit; anonymous HTTPS and PostgreSQL health passed."
+              exit 0
+            fi
+            sleep 8
+          done
+          echo "Expected asset and health did not become available."
+          exit 1
