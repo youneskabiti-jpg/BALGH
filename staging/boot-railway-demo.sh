@@ -39,6 +39,7 @@ for _ in $(seq 1 90); do
   sleep 1
 done
 [[ $ready -eq 1 ]] || { echo 'Demo database did not become ready.' >&2; exit 1; }
+gosu postgres psql -q -v ON_ERROR_STOP=1 --username postgres --dbname balgh_admin_staging -f /srv/balgh/staging/guest-evidence.sql
 export BALGH_ADMIN_KEY BALGH_ADMIN_DATABASE_URL="postgresql://balgh_admin_runtime:${BALGH_STAGING_RUNTIME_PASSWORD}@127.0.0.1:5432/balgh_admin_staging"
 unset POSTGRES_PASSWORD BALGH_STAGING_RUNTIME_PASSWORD BALGH_STAGING_OWNER_TOKEN
 remain=$((stop-$(date +%s))); (( remain > 0 )) || exit 0

@@ -1,7 +1,7 @@
-name: BALGH temporary Railway preview image
+name: BALGH guest photo and location preview
 on:
   push:
-    branches: [balgh-railway-demo-lease]
+    branches: [balgh-railway-guest-evidence]
 permissions:
   contents: read
 jobs:

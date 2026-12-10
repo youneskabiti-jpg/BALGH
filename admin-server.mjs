@@ -39,8 +39,8 @@ async function queueInvite(c,opts,to,url,purpose='invite'){
  await run(c,'INSERT INTO admin_delivery_outbox(id,kind,to_address,payload,created_at,purpose) VALUES($1,$2,$3,$4,$5,$6)',id,kind,to,packet,Date.now(),purpose==='owner_email_verification'?'owner_email_verification':'staff_invite');
 }
 const reportsPermission=Object.freeze({reply:'replyToReporter',comment:'addInternalComments',afterPhoto:'uploadAfterPhotos',assign:'assignReports',status:'changeReportStatus',close:'closeReports'});
-const htmlFiles=Object.freeze({'/owner-setup':'owner-setup.html','/owner-setup.js':'owner-setup.js','/icon.svg':'icon.svg','/':'portal-entry.html','/admin':'admin.html','/admin/':'admin.html','/admin.html':'admin.html','/admin.css':'admin.css','/admin.js':'admin.js','/track':'portal-entry.html','/track/':'portal-entry.html','/portal-entry.css':'portal-entry.css','/portal-entry.js':'portal-entry.js'});
-const mime={'svg':'image/svg+xml','html':'text/html; charset=utf-8','js':'text/javascript; charset=utf-8','css':'text/css; charset=utf-8'};
+const htmlFiles=Object.freeze({'/owner-setup':'owner-setup.html','/owner-setup.js':'owner-setup.js','/guest-evidence.js':'guest-evidence.js','/balgh-roads-v1.json.gz':'balgh-roads-v1.json.gz','/icon.svg':'icon.svg','/':'portal-entry.html','/admin':'admin.html','/admin/':'admin.html','/admin.html':'admin.html','/admin.css':'admin.css','/admin.js':'admin.js','/track':'portal-entry.html','/track/':'portal-entry.html','/portal-entry.css':'portal-entry.css','/portal-entry.js':'portal-entry.js'});
+const mime={'svg':'image/svg+xml','gz':'application/octet-stream','html':'text/html; charset=utf-8','js':'text/javascript; charset=utf-8','css':'text/css; charset=utf-8'};
 function settings(env){
  need(env.BALGH_ADMIN_STAGING==='synthetic-only',500,'Enable only for a separate synthetic staging deployment');
  const key=Buffer.from(env.BALGH_ADMIN_KEY||'','base64url');
@@ -203,7 +203,8 @@ async function createIntake(pool,opts,b,req,res){
  need(b.demo===true,400,'This trial accepts fictional information only');
  const category=small(b.category)||'unspecified',area=small(b.area)?canonicalArea(b.area):'other';
  need(areaSet.has(area)&&categorySet.has(category),400,'Unknown area or category');
- const title=small(b.title,120)||'Environmental report',description=small(b.description,1500);
+ const title=small(b.title,120)||'Environmental report';
+ const landmark=small(b.landmark,100),prefix=small(b.description,1393),description=landmark?[prefix,landmark].filter(Boolean).join('\n'):small(b.description,1500);
  const reference='BALGH-'+randomBytes(7).toString('hex').toUpperCase(),code=issueToken(),digest=digestToken(code),id=randomUUID(),at=iso();
  const prior=publicBrowserCookie(req,opts.local),remember=b.remember!==false,browserKey=remember?(tokenOk(prior)?prior:issueToken()):null;
  const browserDigest=browserKey?digestToken(browserKey):null,browserExpiry=browserKey?Date.now()+rememberSeconds*1000:null;
@@ -211,13 +212,14 @@ async function createIntake(pool,opts,b,req,res){
  if(b.gps!=null){
   need(b.locationConsent===true&&Number.isFinite(b.gps.lat)&&Number.isFinite(b.gps.lon)&&Math.abs(b.gps.lat)<=90&&Math.abs(b.gps.lon)<=180,400,'Exact GPS requires valid consented coordinates');gps=b.gps;
  }
- let p=null;if(b.image){need(b.photoConsent===true,400,'Photo permission required');p=dataPhoto(b.image);}
+ let p=null,after=null;if(b.image){need(b.photoConsent===true,400,'Photo permission required');p=dataPhoto(b.image);}
+ if(b.afterImage){need(b.afterPhotoConsent===true,400,'After-photo permission required');after=dataPhoto(b.afterImage);}
  await transaction(pool,async c=>{
   await context(c,'tracking_digest',digest);await context(c,'intake','on');
   if(browserDigest)await context(c,'browser_digest',browserDigest);
-  await run(c,'INSERT INTO admin_reports(id,reference,tracking_digest,title,description,area,category,status,created_at,updated_at,browser_digest,browser_expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,$11)',id,reference,digest,title,description,area,category,'open',at,browserDigest,browserExpiry);
+  await run(c,'INSERT INTO admin_reports(id,reference,tracking_digest,title,description,area,category,status,created_at,updated_at,browser_digest,browser_expires_at,gps_attached) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,$11,$12)',id,reference,digest,title,description,area,category,'open',at,browserDigest,browserExpiry,Boolean(gps));
   if(gps)await run(c,'INSERT INTO admin_gps(report_id,lat,lon) VALUES($1,$2,$3)',id,gps.lat,gps.lon);
-  if(p)await run(c,'INSERT INTO admin_photos(id,report_id,kind,shared,mime,data,at) VALUES($1,$2,$3,false,$4,$5,$6)',randomUUID(),id,'before',p.mime,p.data,at);
+  for(const [kind,photo] of [['before',p],['after',after]])if(photo)await run(c,'INSERT INTO admin_photos(id,report_id,kind,shared,mime,data,at,reporter_owned) VALUES($1,$2,$3,false,$4,$5,$6,true)',randomUUID(),id,kind,photo.mime,photo.data,at);
   await event(c,'public','demo_report_created',{id,reference});
  });
  if(browserKey)setPublicBrowser(res,opts.local,browserKey,rememberSeconds);
@@ -230,16 +232,16 @@ async function reporter(pool,opts,b,photoId){
  await throttle(pool,opts,'tracking:'+reference,40,600);
  return transaction(pool,async c=>{
   await context(c,'tracking_digest',digestToken(b.code));
-  const r=await one(c,'SELECT id,reference,title,area,category,status,updated_at FROM admin_reports WHERE reference=$1',reference);
+  const r=await one(c,'SELECT id,reference,title,area,category,status,updated_at,gps_attached,description FROM admin_reports WHERE reference=$1',reference);
   need(r,404,'Report not found');
   if(photoId){
-   const p=await one(c,'SELECT mime,data FROM admin_photos WHERE id=$1 AND report_id=$2 AND kind=$3 AND shared=true',photoId,r.id,'after');need(p,404,'Photo not found');
+   const p=await one(c,"SELECT mime,data FROM admin_photos WHERE id=$1 AND report_id=$2 AND (reporter_owned OR (kind='after' AND shared))",photoId,r.id);need(p,404,'Photo not found');
    await event(c,'reporter','reporter_photo_view',r,photoId);
    return reply(200,{image:'data:'+p.mime+';base64,'+p.data.toString('base64')});
   }
-  const [replies,photos]=await Promise.all([rows(c,"SELECT body AS text,at FROM admin_messages WHERE report_id=$1 AND kind='reply' ORDER BY at LIMIT 100",r.id),rows(c,"SELECT id,kind,shared,at FROM admin_photos WHERE report_id=$1 AND kind='after' AND shared=true ORDER BY at LIMIT 16",r.id)]);
+  const [replies,photos]=await Promise.all([rows(c,"SELECT body AS text,at FROM admin_messages WHERE report_id=$1 AND kind='reply' ORDER BY at LIMIT 100",r.id),rows(c,"SELECT id,kind,shared,at,reporter_owned FROM admin_photos WHERE report_id=$1 AND (reporter_owned OR (kind='after' AND shared)) ORDER BY at LIMIT 16",r.id)]);
   await event(c,'reporter','reporter_tracking_view',r);
-  return reply(200,{report:{reference:r.reference,title:r.title,area:r.area,category:r.category,status:r.status,updatedAt:r.updated_at,replies,photos}});
+  return reply(200,{report:{reference:r.reference,title:r.title,area:r.area,category:r.category,status:r.status,updatedAt:r.updated_at,description:r.description,gpsAttached:r.gps_attached,replies,photos}});
  });
 }
 
@@ -253,15 +255,15 @@ async function browserReports(pool,opts,req,ref=null,photoId=null){
   if(ref){
    const report=await one(c,'SELECT id,reference FROM admin_reports WHERE reference=$1',ref);
    need(report,404,'Photo not found');
-   const photo=await one(c,"SELECT data,mime FROM admin_photos WHERE id=$1 AND report_id=$2 AND kind='after' AND shared=true",photoId,report.id);
+   const photo=await one(c,"SELECT data,mime FROM admin_photos WHERE id=$1 AND report_id=$2 AND (reporter_owned OR (kind='after' AND shared))",photoId,report.id);
    need(photo,404,'Photo not found');
    await event(c,'reporter','reporter_photo_view',report,photoId);
    return {status:200,binary:photo.data,mime:photo.mime};
   }
-  const reports=await rows(c,'SELECT id,reference,title,area,category,status,updated_at FROM admin_reports ORDER BY updated_at DESC LIMIT 40');
+  const reports=await rows(c,'SELECT id,reference,title,area,category,status,updated_at,gps_attached,description FROM admin_reports ORDER BY updated_at DESC LIMIT 40');
   const parts=await Promise.all(reports.map(async r=>{
-   const [replies,photos]=await Promise.all([rows(c,"SELECT body AS text,at FROM admin_messages WHERE report_id=$1 AND kind='reply' ORDER BY at DESC LIMIT 50",r.id),rows(c,"SELECT id,at FROM admin_photos WHERE report_id=$1 AND kind='after' AND shared=true ORDER BY at DESC LIMIT 12",r.id)]);
-   return {reference:r.reference,title:r.title,area:r.area,category:r.category,status:r.status,updatedAt:r.updated_at,replies:replies.reverse(),photos:photos.map(p=>({id:p.id,url:'/api/my-reports/'+r.reference+'/photos/'+p.id}))};
+   const [replies,photos]=await Promise.all([rows(c,"SELECT body AS text,at FROM admin_messages WHERE report_id=$1 AND kind='reply' ORDER BY at DESC LIMIT 50",r.id),rows(c,"SELECT id,kind,reporter_owned,at FROM admin_photos WHERE report_id=$1 AND (reporter_owned OR (kind='after' AND shared)) ORDER BY at DESC LIMIT 12",r.id)]);
+   return {reference:r.reference,title:r.title,area:r.area,category:r.category,status:r.status,updatedAt:r.updated_at,description:r.description,gpsAttached:r.gps_attached,replies:replies.reverse(),photos:photos.map(p=>({id:p.id,kind:p.kind,reporterOwned:p.reporter_owned,url:'/api/my-reports/'+r.reference+'/photos/'+p.id}))};
   }));
   await event(c,'reporter','reporter_browser_list',null,String(parts.length));
   return reply(200,{reports:parts});

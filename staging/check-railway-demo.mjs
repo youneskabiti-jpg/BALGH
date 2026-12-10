@@ -26,3 +26,24 @@ const receipt=await request('/api/intake',{method:'POST',data:{demo:true,title:'
 assert.equal(receipt.status,201);
 assert.match(receipt.headers.get('set-cookie')??'',/HttpOnly; SameSite=Strict; Max-Age=2592000; Secure/);
 console.log('Resource-limited Railway preview image: localhost-only PostgreSQL, restricted role, owner invitation proof and guest intake passed.');
+
+const shell=await request('/track');assert.equal(shell.status,200);
+const roads=await request('/balgh-roads-v1.json.gz');assert.equal(roads.status,200);
+const evidence=await request('/guest-evidence.js');assert.equal(evidence.status,200);
+const img='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
+const info={demo:true,title:'Synthetic image-and-location proof',area:'liwa',category:'roads',landmark:'Fictional public landmark',image:img,afterImage:img,gps:{lat:23.14,lon:53.79}};
+assert.equal((await request('/api/intake',{method:'POST',data:info})).status,400);
+const created=await request('/api/intake',{method:'POST',data:{...info,locationConsent:true,photoConsent:true,afterPhotoConsent:true}});
+assert.equal(created.status,201);
+const d=await created.json(),access={reference:d.reference,code:d.trackingCode};
+const privateRead=await request('/api/tracking',{method:'POST',data:access});
+assert.equal(privateRead.status,200);
+const saved=(await privateRead.json()).report;
+assert.equal(saved.gpsAttached,true);assert.equal(saved.description,'Fictional public landmark');
+assert.equal(Object.hasOwn(saved,'gps'),false);
+assert.deepEqual(saved.photos.map(p=>p.kind).sort(),['after','before']);
+for(const photo of saved.photos){
+ const own=await request('/api/tracking/photos/'+photo.id,{method:'POST',data:access});assert.equal(own.status,200);
+ const outsider=await request('/api/tracking/photos/'+photo.id,{method:'POST',data:{...access,code:'A'.repeat(43)}});assert.equal(outsider.status,404);
+}
+console.log('Optional before/after photographs and GPS consent, no-coordinate receipt, private media boundaries, and local road-map delivery passed.');
