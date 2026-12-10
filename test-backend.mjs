@@ -30,6 +30,21 @@ async function running(t,extra={}){
  return 'http://127.0.0.1:'+service.server.address().port;
 }
 
+test('navigation provisions one private browser identity before parallel API reads',async t=>{
+ const base=await running(t), root=await fetch(base+'/');
+ assert.equal(root.status,200);
+ assert.match(root.headers.get('cache-control'),/private, no-store/);
+ const h=root.headers.getSetCookie()[0];
+ assert.match(h,/^balgh=[a-f0-9]{64}; Path=\/; HttpOnly; SameSite=Strict/);
+ const jar=h.split(';')[0], headers={cookie:jar};
+ for(const res of await Promise.all(['/api/records','/api/metrics','/api/session'].map(path=>fetch(base+path,{headers})))){
+   assert.equal(res.status,200);
+   assert.equal(res.headers.getSetCookie().length,0);
+ }
+ const again=await fetch(base+'/',{headers});
+ assert.equal(again.headers.getSetCookie().length,0);
+});
+
 test('PostgreSQL transport defaults secure and private Railway mode isolated by exact host/provisioning',()=>{
  const url='postgresql://example:synthetic@balgh-db.railway.internal:5432/example';
  const ordinary=pgConfig('postgresql://example:synthetic@example.test/example?sslmode=disable',{});

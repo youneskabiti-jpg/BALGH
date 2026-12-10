@@ -200,8 +200,9 @@ async function dispatch(req,res,url,origin,db,opts){
   const file=route==='/'?'index.html':route.slice(1);
   if(!/^[a-zA-Z0-9_.-]+$/.test(file))fail(404,'Not found.');
   const data=await readFile(join(root,'public',file));
+  if(file==='index.html'&&method==='GET')attrs(req,opts.production||Boolean(opts.origin),res);
   res.writeHead(200,{'Content-Type':mime[extname(file)]??'application/octet-stream',
-   'Cache-Control':file.endsWith('.html')||file==='sw.js'?'no-cache':'public, max-age=300'});
+   'Cache-Control':file==='index.html'?'private, no-store':file.endsWith('.html')||file==='sw.js'?'no-cache':'public, max-age=300'});
   return res.end(method==='HEAD'?undefined:data);
  }
  const owner=attrs(req,opts.production||Boolean(opts.origin),res);

@@ -383,4 +383,7 @@ window.addEventListener('appinstalled',()=>{installPrompt=null;updateInstall();}
 if('serviceWorker' in navigator&&window.isSecureContext)navigator.serviceWorker.register('/sw.js').catch(()=>{});
 $('#lang').addEventListener('click',()=>{syncReport();geoAttempt++;reportLoc=null;lang=T('en','ar');try{localStorage.setItem('balgh-lang',lang);}catch{}render();});
 const reviewDetails=new Map();
-render();refreshRecords().catch(()=>toast(T('تعذّر الاتصال بالخادم. جرّب مرة أخرى لاحقًا.','Could not reach the server. Try again later.'),true));
+render();
+refreshRecords().then(()=>{
+ if(['track','farm','impact'].includes(page)&&!document.querySelector('form:focus-within'))render();
+}).catch(()=>toast(T('تعذّر الاتصال بالخادم. جرّب مرة أخرى لاحقًا.','Could not reach the server. Try again later.'),true));
