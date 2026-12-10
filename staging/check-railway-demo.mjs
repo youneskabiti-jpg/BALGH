@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict';
+import {request as httpRequest} from 'node:http';
 const origin='https://balgh-admin-demo.invalid';
 const base='http://127.0.0.1:8080';
 async function request(path,{method='GET',data}={}){
- return fetch(base+path,{method,headers:{Host:'balgh-admin-demo.invalid',Origin:origin,...(data?{'Content-Type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})});
+ return new Promise((ok,no)=>{const body=data?JSON.stringify(data):null;
+  const req=httpRequest(new URL(path,base),{method,headers:{Host:'balgh-admin-demo.invalid',Origin:origin,...(body?{'Content-Type':'application/json','Content-Length':Buffer.byteLength(body)}:{})}},res=>{
+   const chunks=[];res.on('data',c=>chunks.push(c));res.on('end',()=>ok({status:res.statusCode,ok:res.statusCode<300,headers:{get:n=>res.headers[n]?.[0]??res.headers[n]},json:()=>JSON.parse(Buffer.concat(chunks))}));
+  });req.on('error',no);req.end(body);
+ });
 }
 for(let i=0;i<90;i++){
  try{const r=await request('/health');if(r.ok)break;}catch{}

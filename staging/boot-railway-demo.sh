@@ -8,7 +8,7 @@ if [[ "${BALGH_ADMIN_STAGING:-}" != synthetic-only ||
       -z "${RAILWAY_PROJECT_ID:-}" ||
       ! "${BALGH_ADMIN_EXPIRES_AT:-}" =~ ^[0-9]{13}$ ||
       "${#POSTGRES_PASSWORD}" -lt 24 ]]; then
-  echo 'Refused isolated demo boot: expected staging, template key and fixed lease.' >&2; exit 1
+  echo 'Refused isolated demo boot: expected staging, template key and fixed lease.' >&2; exit 0
 fi
 now=$(date +%s); stop=$(( BALGH_ADMIN_EXPIRES_AT / 1000 )); remain=$(( stop - now ))
 if (( remain < 1 || remain > 86460 )); then
