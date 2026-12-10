@@ -265,6 +265,16 @@ async function dispatch(req,res,url,origin,db,opts){
   });
   return result(res,201,{id});
  }
+ const deletion=route.match(/^\/api\/records\/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/);
+ if(method==='DELETE'&&deletion){
+  if(req.headers.origin!==origin)fail(403,'Same-origin request required.');
+  if(a.confirmDelete!==true)fail(400,'Confirm report deletion.');
+  // One owner-scoped statement. Foreign keys cascade to metadata, audit and community rows.
+  const removed=await db.run("DELETE FROM records WHERE id=? AND kind='report' AND (owner=? OR owner=?)",
+    deletion[1],owner.actor,owner.raw);
+  if(removed.changes!==1)fail(404,'Not found.');
+  return result(res,200,{ok:true});
+ }
  const resolve=route.match(new RegExp('^/api/records/('+rid+')/resolve$'));
  if(method==='POST'&&resolve){
   const after=a.photoConsent===true?cleanPhoto(a.after):null,note=str(a.note,1000);
