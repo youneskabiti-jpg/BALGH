@@ -39,7 +39,7 @@ async function queueInvite(c,opts,to,url,purpose='invite'){
  await run(c,'INSERT INTO admin_delivery_outbox(id,kind,to_address,payload,created_at,purpose) VALUES($1,$2,$3,$4,$5,$6)',id,kind,to,packet,Date.now(),purpose==='owner_email_verification'?'owner_email_verification':'staff_invite');
 }
 const reportsPermission=Object.freeze({reply:'replyToReporter',comment:'addInternalComments',afterPhoto:'uploadAfterPhotos',assign:'assignReports',status:'changeReportStatus',close:'closeReports'});
-const htmlFiles=Object.freeze({'/icon.svg':'icon.svg','/':'portal-entry.html','/admin':'admin.html','/admin/':'admin.html','/admin.html':'admin.html','/admin.css':'admin.css','/admin.js':'admin.js','/track':'portal-entry.html','/track/':'portal-entry.html','/portal-entry.css':'portal-entry.css','/portal-entry.js':'portal-entry.js'});
+const htmlFiles=Object.freeze({'/owner-setup':'owner-setup.html','/owner-setup.js':'owner-setup.js','/icon.svg':'icon.svg','/':'portal-entry.html','/admin':'admin.html','/admin/':'admin.html','/admin.html':'admin.html','/admin.css':'admin.css','/admin.js':'admin.js','/track':'portal-entry.html','/track/':'portal-entry.html','/portal-entry.css':'portal-entry.css','/portal-entry.js':'portal-entry.js'});
 const mime={'svg':'image/svg+xml','html':'text/html; charset=utf-8','js':'text/javascript; charset=utf-8','css':'text/css; charset=utf-8'};
 function settings(env){
  need(env.BALGH_ADMIN_STAGING==='synthetic-only',500,'Enable only for a separate synthetic staging deployment');
@@ -51,12 +51,15 @@ function settings(env){
  need(local||origin?.protocol==='https:'&&origin.origin===env.BALGH_ADMIN_ORIGIN&&!origin.hostname.startsWith('balgh-production')&&origin.hostname!=='balgh-production.up.railway.app',500,'Use a separate canonical HTTPS staging origin');
  const u=new URL(env.BALGH_ADMIN_DATABASE_URL||'');
  need(['postgres:','postgresql:'].includes(u.protocol)&&u.username==='balgh_admin_runtime'&&u.password&&u.pathname==='/'+stagingDb&&!u.search&&!u.hash,500,'Use the restricted staging database account');
- const railway=env.BALGH_ADMIN_PG_RAILWAY_PRIVATE==='1';
+ const railway=env.BALGH_ADMIN_PG_RAILWAY_PRIVATE==='1',coLocated=env.BALGH_ADMIN_COLOCATED==='1';
+ const validRailwayIDs=['RAILWAY_PROJECT_ID','RAILWAY_ENVIRONMENT_ID','RAILWAY_SERVICE_ID'].every(k=>uuid.test(env[k]||''));
+ const deadline=Number(env.BALGH_ADMIN_EXPIRES_AT);
+ if(coLocated)need(!local&&!railway&&validRailwayIDs&&u.hostname==='127.0.0.1'&&(!u.port||u.port==='5432')&&Number.isSafeInteger(deadline)&&deadline>Date.now()&&deadline-Date.now()<=86460000&&typeof env.BALGH_ADMIN_DEMO_SEED==='string'&&env.BALGH_ADMIN_DEMO_SEED.length>=24,500,'Use independent leased Railway compute');
  if(railway)need(!local&&['RAILWAY_PROJECT_ID','RAILWAY_ENVIRONMENT_ID','RAILWAY_SERVICE_ID'].every(k=>uuid.test(env[k]||''))&&u.hostname==='balgh-admin-db.railway.internal'&&(!u.port||u.port==='5432'),500,'Dedicated Railway private network required');
  if(local)need(['127.0.0.1','localhost'].includes(u.hostname),500,'Loopback test database only');
- const db={host:u.hostname,port:Number(u.port)||5432,user:u.username,password:decodeURIComponent(u.password),database:stagingDb,ssl:railway||local?false:{rejectUnauthorized:true,...(env.BALGH_ADMIN_PG_CA?{ca:env.BALGH_ADMIN_PG_CA.replace(/\\n/g,'\n')}:{})},max:8,connectionTimeoutMillis:4000};
+ const db={host:u.hostname,port:Number(u.port)||5432,user:u.username,password:decodeURIComponent(u.password),database:stagingDb,ssl:railway||local||coLocated?false:{rejectUnauthorized:true,...(env.BALGH_ADMIN_PG_CA?{ca:env.BALGH_ADMIN_PG_CA.replace(/\\n/g,'\n')}:{})},max:8,connectionTimeoutMillis:4000};
  const port=Number(env.PORT??(local?0:8080));need(Number.isInteger(port)&&port>=0&&port<=65535,500,'Invalid service port');
- return {key,origin:origin?.origin,db,local,port};
+ return {key,origin:origin?.origin,db,local,port,deadline:coLocated?deadline:null,ownerBoot:coLocated?env.BALGH_ADMIN_DEMO_SEED:null};
 }
 async function transaction(pool,fn){
  const c=await pool.connect();
@@ -500,9 +503,11 @@ async function staffRoutes(c,a,method,path,b,origin,opts){
 }
 async function handle(pool,opts,req,res,origin,href){
  const path=href.pathname,method=req.method;
+ if(opts.deadline&&Date.now()>=opts.deadline)return reply(410,{error:'Synthetic preview expired'});
  if(path==='/health'&&method==='GET'){
   await pool.query('SELECT 1');return reply(200,{ok:true,environment:'admin-staging',syntheticOnly:true,database:'postgresql'});
  }
+ if((path==='/owner-setup'||path==='/owner-setup.js')&&!opts.ownerBoot)return reply(404,{error:'Not found'});
  if(method==='GET'&&Object.hasOwn(htmlFiles,path)){
   const file=htmlFiles[path];const content=await readFile(new URL(file,appDir));return {status:200,binary:content,mime:mime[file.split('.').at(-1)]};
  }
@@ -510,6 +515,15 @@ async function handle(pool,opts,req,res,origin,href){
  need(method==='GET'||method==='POST',405,'Method not allowed');
  if(method==='POST')need(req.headers.origin===origin&&req.headers['sec-fetch-site']!=='cross-site',403,'Same-origin request required');
  const b=method==='POST'?await json(req):{};
+ if(path==='/api/staging/owner-setup'&&method==='POST'){
+  need(Boolean(opts.ownerBoot),404,'Not found');
+  await throttle(pool,opts,'staging-owner-bootstrap',12,600);
+  need(typeof b.key==='string'&&b.key.length<=180&&safeEq(b.key,opts.ownerBoot),401,'Preview setup key did not match');
+  const token=hash(Buffer.from(opts.ownerBoot,'utf8'),'balgh-staging-owner-invite-v1');
+  const owner=await one(pool,"SELECT s.status, i.expires_at, i.used_at FROM admin_invites i JOIN admin_staff s ON s.id=i.staff_id WHERE i.digest=$1 AND s.role='owner'",digestToken(token));
+  need(owner?.status==='invited'&&!owner.used_at&&Number(owner.expires_at)>Date.now(),409,'The owner has already been activated, or the preview expired');
+  return reply(200,{url:'/admin#invite='+encodeURIComponent(token)});
+ }
  if(path==='/api/admin/login'&&method==='POST')return signIn(pool,opts,req,res,b);
  if(path==='/api/admin/onboard/begin'&&method==='POST')return onboarding(pool,opts,b,false,res);
  if(path==='/api/admin/onboard/finish'&&method==='POST')return onboarding(pool,opts,b,true,res);
@@ -547,7 +561,9 @@ export async function startAdmin(env=process.env){
   const tables=await one(pool,"SELECT count(*)::int AS n FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname IN ('admin_reports','admin_gps','admin_photos','admin_messages') AND c.relrowsecurity AND c.relforcerowsecurity");
   need(ready?.safe&&tables?.n===4,500,'Admin staging role or row security is not ready');
  }catch(e){await pool.end();throw e;}
+ let demoOutbound=0;const demoOutboundCap=128*1024*1024;
  const server=createServer({requestTimeout:16_000,headersTimeout:6000,maxHeaderSize:16_384},async(req,res)=>{
+  if(opts.deadline){demoOutbound+=600;if(demoOutbound>demoOutboundCap)return res.destroy();}
   res.setHeader('Cache-Control','no-store');
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('Referrer-Policy','no-referrer');
@@ -561,6 +577,7 @@ export async function startAdmin(env=process.env){
    need(req.url?.startsWith('/')&&!req.url.startsWith('//')&&!req.url.includes('\\')&&req.url.length<=3000,400,'Invalid request');
    const url=new URL(req.url,origin);need(url.origin===origin,400,'Invalid request');
    const output=await handle(pool,opts,req,res,origin,url);
+   if(opts.deadline){demoOutbound+=output.binary?.length??Buffer.byteLength(JSON.stringify(output.body));if(demoOutbound>demoOutboundCap)return res.destroy();}
    if(output.binary){res.statusCode=output.status;res.setHeader('Content-Type',output.mime);res.end(output.binary);}
    else apiJSON(res,output.status,output.body);
   }catch(e){
@@ -572,6 +589,7 @@ export async function startAdmin(env=process.env){
    return apiJSON(res,500,{error:'Unable to process request'});
   }
  });
+ if(opts.deadline)server.maxConnections=64;
  try{await new Promise((ok,no)=>{server.once('error',no);server.listen(opts.port,opts.local?'127.0.0.1':'0.0.0.0',ok);});}
  catch(e){await pool.end();throw e;}
  return {server,close:async()=>{await new Promise(resolve=>server.close(resolve));await pool.end();}};

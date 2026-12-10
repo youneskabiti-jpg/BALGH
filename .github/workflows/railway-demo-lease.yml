@@ -1,0 +1,33 @@
+name: BALGH temporary Railway preview image
+on:
+  push:
+    branches: [balgh-railway-demo-lease]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prove a resource-capped container without deploying
+        run: |
+          set -euo pipefail
+          docker build -f Dockerfile.railway-demo -t balgh-preview .
+          seed=$(openssl rand -hex 32)
+          echo "::add-mask::$seed"
+          expiry=$(( ($(date +%s)+600)*1000 ))
+          docker run -d --name balgh-preview --cpus=0.50 --memory=512m \
+            -e POSTGRES_PASSWORD="$seed" \
+            -e BALGH_ADMIN_EXPIRES_AT="$expiry" \
+            -e BALGH_ADMIN_STAGING=synthetic-only \
+            -e BALGH_ADMIN_COLOCATED=1 -e RAILWAY_ENVIRONMENT_NAME=staging \
+            -e RAILWAY_PROJECT_ID=68e89c99-010d-4362-aa21-426ebb062b4c \
+            -e RAILWAY_ENVIRONMENT_ID=aff8f5af-5e06-4f58-a99d-9cf4c9e009d3 \
+            -e RAILWAY_SERVICE_ID=340dc6a8-6766-4136-9419-7778632c39ed \
+            -e BALGH_ADMIN_ORIGIN=https://balgh-admin-demo.invalid balgh-preview
+          trap 'docker rm -f balgh-preview >/dev/null' EXIT
+          if ! docker exec balgh-preview node check-railway-demo.mjs; then
+            docker logs --tail 40 balgh-preview
+            exit 1
+          fi
