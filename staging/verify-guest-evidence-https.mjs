@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+const origin='https://postgres-staging-d9fa937c.up.railway.app';
+let appeared=false;
+for(let i=0;i<60;i++){try{const r=await fetch(origin+'/guest-evidence.js',{signal:AbortSignal.timeout(5000)});if(r.ok&&(await r.text()).includes('BalghEvidence')){appeared=true;break;}}catch{}await new Promise(x=>setTimeout(x,5500));}
+assert.ok(appeared,'Updated staging form did not become available');
+const b=await chromium.launch();
+try{
+ const c=await b.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,geolocation:{latitude:23.14,longitude:53.79,accuracy:25},permissions:['geolocation']});
+ const p=await c.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));
+ await p.goto(origin+'/track');
+ const e=p.locator('#guest-evidence');await e.getByText('قبل (اختياري)',{exact:true}).waitFor();
+ const photo=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64');
+ const slots=e.locator('input[type=file]');
+ await slots.nth(0).setInputFiles({name:'before-demo.png',mimeType:'image/png',buffer:photo});
+ await slots.nth(2).setInputFiles({name:'after-demo.png',mimeType:'image/png',buffer:photo});
+ const approvals=e.getByLabel('راجعت الصورة وأوافق على حفظها بشكل خاص.',{exact:true});
+ await approvals.nth(0).check();await approvals.nth(1).check();
+ await e.getByLabel('أوافق على حفظ الموقع الدقيق بشكل خاص مع هذا البلاغ.',{exact:true}).check();
+ await e.locator('#guest-locate').click();
+ await e.getByText(/تم تحديد موقعك/).waitFor();await e.locator('.guest-map').waitFor();
+ await p.locator('#area').selectOption('liwa');await p.locator('#category').selectOption('roads');
+ await p.locator('#intake input[name=title]').fill('Synthetic HTTPS guest evidence');
+ await e.locator('#guest-landmark').fill('A fictional public Liwa landmark');
+ await p.locator('#intake input[name=demo]').check();
+ const saved=p.waitForResponse(r=>r.url()===origin+'/api/intake'&&r.request().method()==='POST');
+ await p.locator('#intake button[type=submit]').click();
+ assert.equal((await saved).status(),201);
+ const own=p.locator('#mine article').filter({hasText:'Synthetic HTTPS guest evidence'});
+ await own.waitFor();await own.getByText('أُرفق موقع GPS بشكل خاص مع بلاغك.').waitFor();
+ await own.getByRole('button',{name:'عرض صورة قبل المعالجة',exact:true}).click();
+ await own.getByRole('button',{name:'عرض صورة بعد المعالجة',exact:true}).click();
+ await own.locator('img').nth(1).waitFor();
+ assert.equal(await own.locator('img').count(),2);
+ for(const pic of await own.locator('img').all())await pic.evaluate(img=>img.decode());
+ const u=await own.locator('img').first().getAttribute('src');
+ const outsider=await b.newContext();
+ const denied=await outsider.request.get(origin+u);assert.equal(denied.status(),404);
+ assert.deepEqual(errors,[]);
+ console.log('Actual HTTPS mobile Chromium: before/after photos, simulated GPS consent and map, private viewing, and other-browser denial passed.');
+}finally{await b.close();}
