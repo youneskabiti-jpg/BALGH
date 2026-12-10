@@ -18,6 +18,10 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm install --no-save --package-lock=false --ignore-scripts @huggingface/transformers@3.8.1 esbuild@0.25.12 playwright@1.56.1
       - run: node scripts/prepare-vision.mjs
+      - name: Prepare reusable real-photo test fixtures
+        run: |
+          curl -fLsS --retry 2 --max-time 45 -A 'BALGH QA (public environmental photo tests)' https://upload.wikimedia.org/wikipedia/commons/f/f5/Leak_in_rusted_pipe_side_view.jpg -o public/vision-fixture-rusted.jpg
+          curl -fLsS --retry 2 --max-time 45 -A 'BALGH QA (public environmental photo tests)' https://upload.wikimedia.org/wikipedia/commons/6/6d/Adams_St_Water_Main_SWB_Geiser.jpg -o public/vision-fixture-main.jpg
       - run: node tests/vision-native.mjs
       - run: node tests/vision-smoke.mjs
         if: ${{ always() }}

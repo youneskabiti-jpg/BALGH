@@ -6,3 +6,4 @@ node_modules/
 public/vision-v1/models/
 public/vision-v1/transformers.web.min.js
 public/vision-v1/ort-wasm-*
+public/vision-fixture-*.jpg

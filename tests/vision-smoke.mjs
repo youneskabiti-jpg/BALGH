@@ -45,10 +45,12 @@ try {
   const blank=new OffscreenCanvas(224,224);blank.getContext('2d').fillRect(0,0,224,224);
   const dataset=[
    ['broken pipe','water',await tile('/issue-examples.png',0,0,true)],
-   ['litter by road','roads',await tile('/road-public-litter.png')],
-   ['camp litter','camp',await tile('/issue-examples.png',1,1,true)],
-   ['coastal litter','coast',await tile('/issue-examples.png',1,0,true)],
-   ['wildlife scene','wildlife',await tile('/issue-examples.png',0,1,true)],
+   ['real rusted pipe leak','water',await tile('/vision-fixture-rusted.jpg')],
+   ['real public water main break','water',await tile('/vision-fixture-main.jpg')],
+   ['litter by road',null,await tile('/road-public-litter.png')],
+   ['camp litter',null,await tile('/issue-examples.png',1,1,true)],
+   ['coastal litter',null,await tile('/issue-examples.png',1,0,true)],
+   ['wildlife scene',null,await tile('/issue-examples.png',0,1,true)],
    ['Liwa clean view',null,await tile('/liwa.webp')],
    ['mangrove clean view',null,await tile('/mangroves.webp')],
    ['blank',null,await blank.convertToBlob({type:'image/jpeg',quality:.84})]

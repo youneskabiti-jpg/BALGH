@@ -16,7 +16,7 @@ function choose(rows){
  for(const r of rows){const g=group.get(r.label);grouped.set(g,Math.max(grouped.get(g)??0,r.score));}
  const [[winner,score],[,other]]=[...grouped].sort((a,b)=>b[1]-a[1]);
  // These are uncalibrated relative scores. Internal rejection gate, never expose as “probability”.
- if(winner==='unknown'||score<0.35||score-other<0.18)return null;
+ if(winner!=='water'||score<0.45||score-other<0.20)return null;
  return winner;
 }
 let model=null,busy=false,lib=null;
