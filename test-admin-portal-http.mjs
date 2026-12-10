@@ -42,7 +42,7 @@ function withoutKeys(obj,keys){
 }
 function containsDeep(obj,content){return JSON.stringify(obj).includes(content);}
 
-test('isolated HTTP authorization, public tracking and administrative audit',{skip,timeout:90000},async()=>{
+test('isolated HTTP authorization, public tracking and administrative audit',{skip,timeout:145000},async()=>{
  const app=guardURL(appURL,false),admin=guardURL(adminURL,true);
  assert.equal(app.hostname,admin.hostname);
  assert.equal(app.port||'5432',admin.port||'5432');
@@ -296,6 +296,49 @@ test('isolated HTTP authorization, public tracking and administrative audit',{sk
   }
   const counts=(await db.query('SELECT count(*) n FROM admin_photos')).rows[0];
   assert.equal(Number(counts.n),3);
+
+  // Owner account changes on the same disposable fixture. No real recipient.
+  const ownerEmail='demo-verified-owner@example.test';
+  const accountPath=adminPath+'/owner/account';
+  const emailStart=adminPath+'/owner/email/start', emailConfirm=adminPath+'/owner/email/confirm', passwordChange=adminPath+'/owner/password';
+  assert.equal(status(await get(owner,accountPath),200).email,null);
+  status(await get(adder,accountPath),403,404);
+  async function freshOwnerCode(){
+   for(let i=0;i<3;i++){
+    const next=Number((await db.query('SELECT last_step FROM admin_staff WHERE id=$1',[ownerId])).rows[0].last_step)+1;
+    const now=Math.floor(Date.now()/30000);
+    if(next<=now+1)return codeAt(setup.secret,Math.max(next,now));
+    await new Promise(resolve=>setTimeout(resolve,Math.max(200,(next-1)*30000-Date.now()+125)));
+   }
+   throw Error('No fresh owner code became available');
+  }
+  status(await post(owner,emailStart,{email:ownerEmail,currentPassword:'incorrect',code:used}),401,403);
+  const send=status(await post(owner,emailStart,{email:ownerEmail,currentPassword:pw,code:await freshOwnerCode()}),200);
+  assert.equal(send.queued,true);assert.equal(send.token,undefined);
+  assert.equal(status(await get(owner,accountPath),200).email,null);
+  const item=(await db.query("SELECT id,kind,payload FROM admin_delivery_outbox WHERE to_address=$1 AND purpose='owner_email_verification'",[ownerEmail])).rows[0];
+  assert.ok(item);
+  const bytes=Buffer.from(item.payload,'base64url');
+  const decipher=createDecipheriv('aes-256-gcm',Buffer.from(env.BALGH_ADMIN_KEY,'base64url'),bytes.subarray(0,12));
+  decipher.setAAD(Buffer.from('balgh-admin-outbox-v1:'+item.kind+':'+item.id));decipher.setAuthTag(bytes.subarray(12,28));
+  const message=JSON.parse(Buffer.concat([decipher.update(bytes.subarray(28)),decipher.final()]).toString('utf8'));
+  assert.equal(message.purpose,'owner_email_verification');
+  const ownerEmailToken=new URLSearchParams(new URL(message.url).hash.slice(1)).get('ownerEmail');
+  assert.match(ownerEmailToken,/^[A-Za-z0-9_-]{43}$/);
+  status(await post(adder,emailConfirm,{token:ownerEmailToken}),403,404);
+  status(await post({},emailConfirm,{token:ownerEmailToken}),401,403);
+  assert.equal(status(await post(owner,emailConfirm,{token:ownerEmailToken}),200).email,ownerEmail);
+  status(await post(owner,emailConfirm,{token:ownerEmailToken}),404,409);
+  assert.equal(status(await get(owner,accountPath),200).email,ownerEmail);
+  const ownerNew='New password for fictional owner only 2026!';
+  const a=status(await post(owner,passwordChange,{currentPassword:pw,newPassword:ownerNew,code:await freshOwnerCode()}),200);
+  assert.equal(a.signInAgain,true);
+  assert.equal(status(await get(owner,adminPath+'/session'),200).user,null);
+  const k=await freshOwnerCode();
+  status(await post({},adminPath+'/login',{username:ownerEmail,password:pw,code:k}),401,403);
+  const relog={};
+  assert.equal(status(await post(relog,adminPath+'/login',{username:ownerEmail,password:ownerNew,code:k}),200).user.id,ownerId);
+  assert.equal((await db.query('SELECT phone FROM admin_staff WHERE id=$1',[ownerId])).rows[0].phone,null);
  }finally{
   if(svc)await svc.close();
   await db.end();

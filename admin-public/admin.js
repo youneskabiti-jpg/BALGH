@@ -3,9 +3,14 @@
 const $=id=>document.getElementById(id);
 let locale='ar';try{locale=localStorage.getItem('balgh-admin-language')==='en'?'en':'ar';}catch{}
 let session={user:null,csrf:null}, section='dashboard', selected=null, screenEpoch=0, busy=false;
-const params=new URL(location.href).searchParams, fragment=new URLSearchParams(location.hash.slice(1));
+const address=new URL(location.href), params=address.searchParams, fragment=new URLSearchParams(address.hash.slice(1));
 const invite=fragment.get('invite')||params.get('invite')||params.get('token')||'';
-if(invite){const address=new URL(location.href);address.searchParams.delete('invite');address.searchParams.delete('token');if(fragment.has('invite'))address.hash='';history.replaceState(null,'',address);}
+let ownerEmailToken=fragment.get('ownerEmail')||'';
+if(invite||ownerEmailToken){
+ params.delete('invite');params.delete('token');
+ if(fragment.has('invite')||fragment.has('ownerEmail'))address.hash='';
+ history.replaceState(null,'',address);
+}
 let enrollment=null;
 const T=(ar,en)=>locale==='ar'?ar:en;
 const A='/api/admin';
@@ -96,6 +101,7 @@ const sections=[
  ['notifications',['الإشعارات','Notifications'],()=>true],
  ['statistics',['الإحصاءات','Statistics'],()=>has('viewReports')],
  ['audit',['سجل التدقيق','Audit log'],()=>person()?.role==='owner'],
+ ['account',['حساب المالك','Owner account'],()=>person()?.role==='owner'],
 ];
 const emailField=()=>input(T('البريد الإلكتروني','Email address'),'email','email',{autocomplete:'email',maxlength:254,required:true});
 const phoneField=()=>input(T('رقم الهاتف مع رمز الدولة','Phone number with country code'),'phone','tel',{autocomplete:'tel',inputmode:'tel',dir:'ltr',placeholder:'+971501234567',maxlength:25,required:true});
@@ -108,11 +114,12 @@ function contact(form){
 const login=()=>panel([
  h2(T('تسجيل دخول الموظفين','Staff sign-in')),
  p(T('بوابة خاصة للموظفين والجهات المصرّح لها. البلاغات العامة لا تتطلب حسابًا.','Restricted to authorized staff and organizations. Members of the public do not need an account to report.'),'muted'),
+ ownerEmailToken?node('div',{className:'callout'},T('سجّل الدخول بحساب المالك لمراجعة تأكيد البريد. لا يتغير بريدك قبل موافقتك.','Sign in as the owner to review email confirmation. Your email will not change until you confirm.')):null,
  actionForm(async d=>{
   useSession(await api('/login',{body:{username:d.get('username'),password:d.get('password'),code:d.get('code')},anonymous:true}));
   if(!person())useSession(await api('/session'));
   if(!person())throw new Error(T('لم تُنشأ جلسة دخول.','A signed-in session was not created.'));
-  await choose('dashboard',false);
+  await choose(ownerEmailToken&&person()?.role==='owner'?'account':'dashboard',false);
  },
  input(T('البريد الإلكتروني أو اسم المستخدم','Email or username'),'username','text',{autocomplete:'username',required:true,maxlength:254}),
  input(T('كلمة المرور','Password'),'password','password',{autocomplete:'current-password',required:true,maxlength:180}),
@@ -349,7 +356,54 @@ async function audit(){
  return node('div',{className:'stack'},title(T('سجل التدقيق','Audit log'),T('عرض مقيّد للمالك. محتوى البلاغات لا يظهر في السجل.','Owner-only view. Report content is not displayed in the log.')),
   panel(list(asList(d.events),x=>[node('strong',{},x.action||'—'),p([x.actor||'—',' · ',x.reference||'—'],'muted'),node('small',{className:'muted'},time(x.at))])));
 }
-const views={dashboard,reports,map:mapView,authorities,staff:staffView,notifications,statistics:stats,audit};
+const ownerCode=()=>input(T('رمز تطبيق المصادقة','Authenticator app code'),'code','text',{required:true,autocomplete:'one-time-code',inputmode:'numeric',pattern:'[0-9]{6}',maxlength:6,dir:'ltr'});
+const ownerCurrent=()=>input(T('كلمة المرور الحالية','Current password'),'currentPassword','password',{required:true,autocomplete:'current-password',maxlength:180});
+function ownerReauthentication(d){
+ const currentPassword=String(d.get('currentPassword')??''),code=String(d.get('code')??'').trim();
+ if(!currentPassword||!(/^[0-9]{6}$/).test(code))throw new Error(T('أدخل كلمة المرور الحالية ورمز المصادقة الصحيح.','Enter your current password and a six-digit authenticator code.'));
+ return {currentPassword,code};
+}
+async function ownerAccount(){
+ if(person()?.role!=='owner')throw new Error(T('هذه الصفحة للمالك فقط.','This page is only for the owner.'));
+ const d=await api('/owner/account');
+ const email=typeof d.email==='string'&&d.email?d.email:'';
+ const confirmPanel=ownerEmailToken?panel([
+  h2(T('تأكيد البريد الإلكتروني','Confirm email address')),
+  p(T('فتح الرابط لا يغيّر بريدك. أكّد فقط إذا كنت أنت من طلب التغيير.','Opening the link does not change your email. Confirm only if you requested this change.')),
+  actionForm(async()=>{
+   await api('/owner/email/confirm',{body:{token:ownerEmailToken}});
+   ownerEmailToken='';await render();toast(T('تم تأكيد بريد المالك.','Owner email was verified.'));
+  },submit(T('أكّد تغيير البريد','Confirm email change'))),
+  p(T('إذا لم تطلب التغيير، اترك الرابط دون تأكيد.','If you did not request a change, do not confirm it.'),'muted'),
+ ]):null;
+ return node('div',{className:'stack'},title(T('حساب المالك','Owner account'),T('يمكنك إضافة بريدك وتغيير كلمة مرورك. التحقق بخطوتين يبقى مفعّلًا.','Add your email address or change your password. Two-step verification stays enabled.')),confirmPanel,
+  panel([h2(T('بريد المالك','Owner email')),
+   p(email?[T('البريد المؤكَّد: ','Verified email: '),node('bdi',{},email)]:T('لم يؤكَّد بريد بعد.','No email has been verified yet.'),'muted'),
+   actionForm(async f=>{
+    const email=String(f.get('email')??'').trim().toLowerCase();
+    if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)||email.length>254)throw new Error(T('أدخل بريدًا إلكترونيًا صالحًا.','Enter a valid email address.'));
+    const result=await api('/owner/email/start',{body:{email,...ownerReauthentication(f)}});
+    if(result.queued!==true)throw new Error(T('تعذر بدء التحقق من البريد.','Email verification could not be started.'));
+    await render();toast(T('طلب تجريبي للتحقق من البريد جاهز. لم يُرسل بريد حقيقي.','A test email verification request is ready. No real email was sent.'));
+   },
+   input(T('البريد الإلكتروني الجديد','New email address'),'email','email',{required:true,autocomplete:'email',maxlength:254}),ownerCurrent(),ownerCode(),
+   submit(T('ابدأ التحقق من البريد','Start email verification'))),
+  ]),
+  panel([h2(T('تغيير كلمة المرور','Change password')),
+   p(T('بعد حفظ كلمة المرور الجديدة، يلزم الدخول مجددًا.','After saving a new password, you must sign in again.'),'muted'),
+   actionForm(async f=>{
+    const newPassword=String(f.get('newPassword')??'');
+    if(newPassword.length<12||newPassword.length>180)throw new Error(T('استخدم كلمة مرور لا تقل عن 12 حرفًا.','Use a password of at least 12 characters.'));
+    if(newPassword!==f.get('confirmPassword'))throw new Error(T('كلمتا المرور الجديدتان غير متطابقتين.','The new passwords do not match.'));
+    await api('/owner/password',{body:{newPassword,...ownerReauthentication(f)}});
+    session={user:null,csrf:null};section='dashboard';selected=null;ownerEmailToken='';await render();
+    toast(T('تغيّرت كلمة المرور. سجّل الدخول مجددًا.','Password changed. Sign in again.'));
+   },ownerCurrent(),input(T('كلمة المرور الجديدة','New password'),'newPassword','password',{required:true,autocomplete:'new-password',minlength:12,maxlength:180}),
+   input(T('أعد كلمة المرور الجديدة','Repeat new password'),'confirmPassword','password',{required:true,autocomplete:'new-password',minlength:12,maxlength:180}),ownerCode(),
+   submit(T('غيّر كلمة المرور','Change password'))),
+  ]));
+}
+const views={dashboard,reports,map:mapView,authorities,staff:staffView,notifications,statistics:stats,audit,account:ownerAccount};
 async function render(){
  const serial=++screenEpoch,u=person();
  document.documentElement.lang=locale;document.documentElement.dir=locale==='ar'?'rtl':'ltr';
@@ -358,16 +412,19 @@ async function render(){
  $('footer').textContent=T('بلّغ · بوابة مقيّدة للموظفين المعتمدين','BALGH · Restricted authorized-staff portal');
  const nav=$('nav');nav.hidden=!u;nav.setAttribute('aria-label',T('أقسام الإدارة','Admin sections'));document.querySelector('.shell').classList.toggle('has-session',Boolean(u));
  const v=$('view');
- if(!u){nav.replaceChildren();v.removeAttribute('aria-busy');v.replaceChildren(invite?onboard():login());return;}
+ if(!u){nav.replaceChildren();v.removeAttribute('aria-busy');v.replaceChildren(invite&&!ownerEmailToken?onboard():login());return;}
  if(!sections.some(([s,,enabled])=>s===section&&enabled()))section='dashboard';
  nav.replaceChildren(...sections.filter(([, ,allowed])=>allowed()).map(([s,label])=>node('button',{type:'button',on:()=>void choose(s),'aria-current':s===section?'page':null},local(label))));
  v.setAttribute('aria-busy','true');v.replaceChildren(p(T('جارٍ التحميل…','Loading…'),'muted'));
  try{
   const rendered=await views[section]();
-  if(serial===screenEpoch)v.replaceChildren(rendered);
+  if(serial===screenEpoch){
+   v.replaceChildren(rendered);
+   if(ownerEmailToken&&u.role!=='owner')v.prepend(node('div',{className:'callout'},T('رابط تأكيد البريد للمالك فقط. سجّل الخروج ثم ادخل بحساب المالك.','This confirmation link is only for the owner. Sign out, then sign in as the owner.')));
+  }
  }catch(err){if(serial===screenEpoch)v.replaceChildren(panel([p(err.message,'muted'),button(T('حاول مرة أخرى','Try again'),()=>void render())]));}
  finally{if(serial===screenEpoch)v.removeAttribute('aria-busy');}
 }
 $('locale').addEventListener('click',()=>{locale=locale==='ar'?'en':'ar';try{localStorage.setItem('balgh-admin-language',locale);}catch{}toast('');void render();});
-$('logout').addEventListener('click',async()=>{try{await api('/logout',{body:{}});session={user:null,csrf:null};selected=null;section='dashboard';if(invite)location.replace('/admin.html');else await render();}catch(e){toast(e.message,true);}});
-(async()=>{try{useSession(await api('/session'));}catch(err){toast(err.message,true);}finally{await render();}})();
+$('logout').addEventListener('click',async()=>{try{await api('/logout',{body:{}});session={user:null,csrf:null};selected=null;section='dashboard';if(invite&&!ownerEmailToken)location.replace('/admin.html');else await render();}catch(e){toast(e.message,true);}});
+(async()=>{try{useSession(await api('/session'));if(ownerEmailToken&&person()?.role==='owner')section='account';}catch(err){toast(err.message,true);}finally{await render();}})();

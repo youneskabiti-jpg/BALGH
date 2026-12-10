@@ -66,11 +66,22 @@ CREATE TABLE admin_invites (
   used_at bigint
 );
 CREATE INDEX admin_invites_staff_idx ON admin_invites(staff_id);
+CREATE TABLE admin_owner_email_verifications (
+  digest text PRIMARY KEY CHECK (digest ~ '^[0-9a-f]{64}$'),
+  staff_id text NOT NULL REFERENCES admin_staff(id),
+  email text NOT NULL CHECK (email=lower(trim(email)) AND length(email) BETWEEN 3 AND 254
+    AND email ~ '^[^@[:space:][:cntrl:]]+@[^@[:space:][:cntrl:].]+([.][^@[:space:][:cntrl:].]+)+$'),
+  created_at bigint NOT NULL CHECK (created_at>0),
+  expires_at bigint NOT NULL CHECK (expires_at>created_at),
+  used_at bigint CHECK (used_at IS NULL OR used_at>=created_at)
+);
+CREATE INDEX admin_owner_email_pending_idx ON admin_owner_email_verifications(staff_id,email,expires_at) WHERE used_at IS NULL;
 -- Staging only. The trusted application encrypts the payload before insertion.
 -- The HTTP runtime cannot read, edit, delete, or deliver queue contents.
 CREATE TABLE admin_delivery_outbox (
   id text PRIMARY KEY,
   kind text NOT NULL CHECK (kind IN ('email','sms')),
+  purpose text NOT NULL DEFAULT 'staff_invite' CHECK (purpose IN ('staff_invite','owner_email_verification')),
   to_address text NOT NULL CHECK (length(to_address) BETWEEN 3 AND 254),
   payload text NOT NULL CHECK (length(payload) BETWEEN 24 AND 10000),
   created_at bigint NOT NULL CHECK (created_at>0)
@@ -185,6 +196,34 @@ DECLARE
   auth_staff_id text := nullif(current_setting('balgh.auth_staff_id',true),'');
 BEGIN
   IF current_user <> 'balgh_admin_runtime' THEN RETURN NEW; END IF;
+
+
+  IF TG_OP='UPDATE' AND auth_flow IN ('owner_email','owner_password') THEN
+    IF OLD.role<>'owner' OR OLD.status<>'active' OR balgh_admin_actor_id() IS DISTINCT FROM OLD.id
+      OR auth_staff_id IS DISTINCT FROM OLD.id
+      OR (NEW.id,NEW.username,NEW.name,NEW.role,NEW.status,NEW.permissions,NEW.areas,NEW.categories,NEW.organization_id,NEW.phone,NEW.totp_secret)
+       IS DISTINCT FROM
+       (OLD.id,OLD.username,OLD.name,OLD.role,OLD.status,OLD.permissions,OLD.areas,OLD.categories,OLD.organization_id,OLD.phone,OLD.totp_secret) THEN
+      RAISE insufficient_privilege USING MESSAGE='Only the active owner can manage their own credentials';
+    END IF;
+    IF auth_flow='owner_password' THEN
+      IF NEW.email IS DISTINCT FROM OLD.email OR NEW.password_hash IS NULL OR NEW.password_hash IS NOT DISTINCT FROM OLD.password_hash
+        OR NEW.last_step<=OLD.last_step THEN
+        RAISE insufficient_privilege USING MESSAGE='A password change must preserve owner identity and advance TOTP';
+      END IF;
+    ELSE
+      IF NEW.email IS NULL OR NEW.password_hash IS DISTINCT FROM OLD.password_hash OR NEW.last_step IS DISTINCT FROM OLD.last_step
+        OR NOT EXISTS (
+          SELECT 1 FROM admin_owner_email_verifications v
+          WHERE v.digest=nullif(current_setting('balgh.owner_email_digest',true),'')
+            AND v.staff_id=OLD.id AND v.email=NEW.email AND v.used_at IS NULL
+            AND v.expires_at>floor(extract(epoch FROM statement_timestamp()) * 1000)::bigint
+        ) THEN
+        RAISE insufficient_privilege USING MESSAGE='The owner email requires a matching unexpired verification';
+      END IF;
+    END IF;
+    RETURN NEW;
+  END IF;
 
   IF TG_OP='UPDATE' AND auth_flow IN ('login','onboard') THEN
     IF balgh_admin_actor_id() IS NOT NULL OR auth_staff_id IS DISTINCT FROM OLD.id THEN
@@ -437,17 +476,46 @@ CREATE POLICY balgh_messages_create ON admin_messages FOR INSERT WITH CHECK (
       CASE WHEN kind='reply' THEN 'replyToReporter' ELSE 'addInternalComments' END))
 );
 
+
+CREATE FUNCTION balgh_admin_owns_email_verification(p_staff_id text) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $owner_verify_scope$
+  SELECT EXISTS (
+    SELECT 1 FROM admin_staff s WHERE s.id=p_staff_id AND s.id=balgh_admin_actor_id()
+      AND s.role='owner' AND s.status='active'
+  )
+$owner_verify_scope$;
+ALTER TABLE admin_owner_email_verifications ENABLE ROW LEVEL SECURITY;
+ALTER TABLE admin_owner_email_verifications FORCE ROW LEVEL SECURITY;
+CREATE POLICY balgh_owner_email_read ON admin_owner_email_verifications FOR SELECT USING (
+  balgh_admin_owns_email_verification(staff_id)
+);
+CREATE POLICY balgh_owner_email_create ON admin_owner_email_verifications FOR INSERT WITH CHECK (
+  balgh_admin_owns_email_verification(staff_id) AND used_at IS NULL
+);
+CREATE POLICY balgh_owner_email_consume ON admin_owner_email_verifications FOR UPDATE USING (
+  balgh_admin_owns_email_verification(staff_id) AND used_at IS NULL
+) WITH CHECK (
+  balgh_admin_owns_email_verification(staff_id) AND used_at IS NOT NULL
+);
+
 ALTER TABLE admin_delivery_outbox ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin_delivery_outbox FORCE ROW LEVEL SECURITY;
 CREATE POLICY balgh_delivery_create ON admin_delivery_outbox FOR INSERT WITH CHECK (
-  kind='email' AND EXISTS (
-    SELECT 1 FROM admin_staff issuer
-    JOIN admin_staff recipient ON recipient.email=to_address AND recipient.status='invited'
-    WHERE issuer.id=balgh_admin_actor_id() AND issuer.status='active'
-      AND 'addStaff'=ANY(issuer.permissions) AND recipient.role<>'owner'
-      AND (issuer.role='owner' OR (issuer.role='staff' AND recipient.role='staff'
-        AND cardinality(recipient.permissions)=0
-        AND recipient.areas <@ issuer.areas AND recipient.categories <@ issuer.categories))
+  kind='email' AND (
+    (purpose='staff_invite' AND EXISTS (
+      SELECT 1 FROM admin_staff issuer
+      JOIN admin_staff recipient ON recipient.email=to_address AND recipient.status='invited'
+      WHERE issuer.id=balgh_admin_actor_id() AND issuer.status='active'
+        AND 'addStaff'=ANY(issuer.permissions) AND recipient.role<>'owner'
+        AND (issuer.role='owner' OR (issuer.role='staff' AND recipient.role='staff'
+          AND cardinality(recipient.permissions)=0
+          AND recipient.areas <@ issuer.areas AND recipient.categories <@ issuer.categories))
+    ))
+    OR (purpose='owner_email_verification' AND EXISTS (
+      SELECT 1 FROM admin_owner_email_verifications v
+      WHERE v.email=to_address AND v.used_at IS NULL AND balgh_admin_owns_email_verification(v.staff_id)
+        AND v.expires_at>floor(extract(epoch FROM statement_timestamp()) * 1000)::bigint
+    ))
   )
 );
 
@@ -458,12 +526,17 @@ CREATE POLICY balgh_events_audit ON admin_events FOR SELECT USING (balgh_admin_i
 -- reporter and rejected/unauthenticated actions without requiring a report-visible actor context.
 CREATE POLICY balgh_events_create ON admin_events FOR INSERT WITH CHECK (true);
 
-REVOKE ALL ON admin_staff,admin_organizations,admin_invites,admin_delivery_outbox,admin_sessions,admin_attempts,
+
+REVOKE ALL ON admin_staff,admin_organizations,admin_invites,admin_owner_email_verifications,
+  admin_delivery_outbox,admin_sessions,admin_attempts,
   admin_reports,admin_gps,admin_photos,admin_messages,admin_events FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO balgh_admin_runtime;
 GRANT SELECT,INSERT ON admin_staff TO balgh_admin_runtime;
-GRANT UPDATE (status,permissions,areas,categories,password_hash,totp_secret,last_step) ON admin_staff TO balgh_admin_runtime;
+GRANT UPDATE (status,permissions,areas,categories,email,password_hash,totp_secret,last_step) ON admin_staff TO balgh_admin_runtime;
 GRANT SELECT,INSERT,UPDATE ON admin_invites TO balgh_admin_runtime;
+
+GRANT SELECT,INSERT ON admin_owner_email_verifications TO balgh_admin_runtime;
+GRANT UPDATE (used_at) ON admin_owner_email_verifications TO balgh_admin_runtime;
 GRANT INSERT ON admin_delivery_outbox TO balgh_admin_runtime;
 GRANT SELECT,INSERT ON admin_organizations TO balgh_admin_runtime;
 GRANT SELECT,INSERT,DELETE ON admin_sessions TO balgh_admin_runtime;

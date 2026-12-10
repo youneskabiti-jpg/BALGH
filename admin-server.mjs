@@ -30,13 +30,13 @@ const phoneNumber=(v)=>{
  const p=small(v,32).replace(/[\s().-]/g,'');
  need(/^\+[1-9][0-9]{7,14}$/.test(p),400,'Enter an international test phone number');return p;
 };
-async function queueInvite(c,opts,to,url){
+async function queueInvite(c,opts,to,url,purpose='invite'){
  const id=randomUUID(),kind='email',iv=randomBytes(12),key=opts.key;
  const cipher=createCipheriv('aes-256-gcm',key,iv);
  cipher.setAAD(Buffer.from('balgh-admin-outbox-v1:'+kind+':'+id,'utf8'));
- const content=Buffer.concat([cipher.update(JSON.stringify({purpose:'invite',url}),'utf8'),cipher.final()]);
+ const content=Buffer.concat([cipher.update(JSON.stringify({purpose,url}),'utf8'),cipher.final()]);
  const packet=Buffer.concat([iv,cipher.getAuthTag(),content]).toString('base64url');
- await run(c,'INSERT INTO admin_delivery_outbox(id,kind,to_address,payload,created_at) VALUES($1,$2,$3,$4,$5)',id,kind,to,packet,Date.now());
+ await run(c,'INSERT INTO admin_delivery_outbox(id,kind,to_address,payload,created_at,purpose) VALUES($1,$2,$3,$4,$5,$6)',id,kind,to,packet,Date.now(),purpose==='owner_email_verification'?'owner_email_verification':'staff_invite');
 }
 const reportsPermission=Object.freeze({reply:'replyToReporter',comment:'addInternalComments',afterPhoto:'uploadAfterPhotos',assign:'assignReports',status:'changeReportStatus',close:'closeReports'});
 const htmlFiles=Object.freeze({'/icon.svg':'icon.svg','/':'portal-entry.html','/admin':'admin.html','/admin/':'admin.html','/admin.html':'admin.html','/admin.css':'admin.css','/admin.js':'admin.js','/track':'portal-entry.html','/track/':'portal-entry.html','/portal-entry.css':'portal-entry.css','/portal-entry.js':'portal-entry.js'});
@@ -330,7 +330,67 @@ async function editStaff(c,a,id,b){
  await event(c,a.id,'staff_permissions_changed',null,id);
  return reply(200,{ok:true});
 }
+
+async function freshOwnerFactor(c,a,b,opts){
+ ownerOnly(a);
+ need(typeof b.currentPassword==='string'&&b.currentPassword.length<=256,401,'Current credentials required');
+ const row=await one(c,'SELECT id,email,password_hash,totp_secret,last_step FROM admin_staff WHERE id=$1 FOR UPDATE',a.id);
+ need(row&&await verifyPassword(b.currentPassword,row.password_hash),401,'Current credentials did not match');
+ let step;
+ try{step=verifyTotp({secret:unsealTotpSecret(row.totp_secret,opts.key.toString('base64url'),a.id),code:b.code,now:Date.now(),lastStep:Number(row.last_step)});}
+ catch{step=null;}
+ need(Number.isSafeInteger(step),401,'Use a new verification code from your authenticator');
+ return {row,step};
+}
+async function ownerAccount(c,a,path,method,b,origin,opts){
+ ownerOnly(a);
+ if(path==='/api/admin/owner/account'&&method==='GET'){
+  const row=await one(c,'SELECT email FROM admin_staff WHERE id=$1',a.id);
+  await event(c,a.id,'owner_account_view');return reply(200,{email:row?.email??null});
+ }
+ if(path==='/api/admin/owner/email/start'&&method==='POST'){
+  const email=emailAddress(b.email);
+  const {row,step}=await freshOwnerFactor(c,a,b,opts);
+  need(!safeEq(row.email,email),409,'This email is already verified');
+  const used=await one(c,'SELECT id FROM admin_staff WHERE email=$1',email);
+  need(!used,409,'This email is not available');
+  await context(c,'actor_id','');
+  await context(c,'auth_flow','login');await context(c,'auth_staff_id',a.id);
+  need(await run(c,'UPDATE admin_staff SET last_step=$1 WHERE id=$2 AND last_step<$1',step,a.id)===1,401,'Use a new verification code');
+  await context(c,'auth_flow','');await context(c,'auth_staff_id','');await context(c,'actor_id',a.id);
+  const token=issueToken(),d=digestToken(token),now=Date.now();
+  await run(c,'UPDATE admin_owner_email_verifications SET used_at=$1 WHERE staff_id=$2 AND used_at IS NULL',now,a.id);
+  await run(c,'INSERT INTO admin_owner_email_verifications(digest,staff_id,email,created_at,expires_at) VALUES($1,$2,$3,$4,$5)',d,a.id,email,now,now+20*60_000);
+  await queueInvite(c,opts,email,origin+'/admin#ownerEmail='+encodeURIComponent(token),'owner_email_verification');
+  await event(c,a.id,'owner_email_verification_queued');return reply(200,{queued:true});
+ }
+ if(path==='/api/admin/owner/email/confirm'&&method==='POST'){
+  need(tokenOk(b.token),404,'Invalid or expired verification');
+  const d=digestToken(b.token),now=Date.now();
+  const row=await one(c,'SELECT email,expires_at,used_at FROM admin_owner_email_verifications WHERE digest=$1 AND staff_id=$2 FOR UPDATE',d,a.id);
+  need(row&&!row.used_at&&Number(row.expires_at)>now,404,'Invalid or expired verification');
+  await context(c,'auth_flow','owner_email');await context(c,'auth_staff_id',a.id);await context(c,'owner_email_digest',d);
+  try{need(await run(c,'UPDATE admin_staff SET email=$1 WHERE id=$2',row.email,a.id)===1,409,'The email was not changed');}
+  catch(e){if(e?.code==='23505')fail(409,'This email is not available');throw e;}
+  need(await run(c,'UPDATE admin_owner_email_verifications SET used_at=$1 WHERE digest=$2 AND staff_id=$3 AND used_at IS NULL',now,d,a.id)===1,409,'Verification already used');
+  await context(c,'auth_flow','');await context(c,'auth_staff_id','');await context(c,'owner_email_digest','');
+  await event(c,a.id,'owner_email_verified');return reply(200,{email:row.email});
+ }
+ if(path==='/api/admin/owner/password'&&method==='POST'){
+  const p=b.newPassword;
+  need(typeof p==='string'&&[...p].length>=14&&[...p].length<=128&&Buffer.byteLength(p)<=256&&!p.includes('\0'),400,'Choose a password of 14–128 characters');
+  need(!safeEq(p,b.currentPassword),400,'Choose a different password');
+  const {step}=await freshOwnerFactor(c,a,b,opts);
+  await context(c,'auth_flow','owner_password');await context(c,'auth_staff_id',a.id);
+  need(await run(c,'UPDATE admin_staff SET password_hash=$1,last_step=$2 WHERE id=$3 AND last_step<$2',await hashPassword(p),step,a.id)===1,401,'Use a new verification code');
+  await context(c,'auth_flow','');await context(c,'auth_staff_id','');
+  await run(c,'DELETE FROM admin_sessions WHERE staff_id=$1',a.id);
+  await event(c,a.id,'owner_password_changed');return {status:200,body:{ok:true,signInAgain:true},clearSession:true};
+ }
+ return reply(404,{error:'Not found'});
+}
 async function staffRoutes(c,a,method,path,b,origin,opts){
+ if(path.startsWith('/api/admin/owner/'))return ownerAccount(c,a,path,method,b,origin,opts);
  if(path==='/api/admin/staff'&&method==='GET'){
   need(has(a,'addStaff')||has(a,'managePermissions'),403,'Permission denied');
   const source=await rows(c,"SELECT id,username,name,role,status,permissions,areas,categories,organization_id FROM admin_staff WHERE role<>'owner' ORDER BY name LIMIT 120");
@@ -421,7 +481,8 @@ async function handle(pool,opts,req,res,origin,href){
  if(photo&&method==='POST')return reporter(pool,opts,b,photo[1]);
  if(!path.startsWith('/api/admin/'))return reply(404,{error:'Not found'});
  const raw=cookie(req,opts.local);
- return transaction(pool,async c=>{
+ if(method==='POST'&&path.startsWith('/api/admin/owner/'))await throttle(pool,opts,'owner-account:'+raw,12,600);
+ const routed=await transaction(pool,async c=>{
   const s=await staffSession(c,raw,opts,{lock:method==='POST'});
   if(path==='/api/admin/session'&&method==='GET')return reply(200,{user:s?.actor??null,csrf:s?.csrf??null});
   need(s,401,'Sign-in required');
@@ -431,6 +492,8 @@ async function handle(pool,opts,req,res,origin,href){
   }
   return staffRoutes(c,s.actor,method,path,b,origin,opts);
  });
+ if(routed.clearSession)sessionCookie(res,opts.local,'',0);
+ return routed;
 }
 export async function startAdmin(env=process.env){
  const opts=settings(env),pool=new Pool(opts.db);
