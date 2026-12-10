@@ -126,19 +126,20 @@ function onboard(){
   p(T('استخدم تطبيق مصادقة لتفعيل التحقق بخطوتين. لا تشارك بيانات الدعوة.','Use an authenticator to set up two-step verification. Do not share the invitation.'),'muted'),
   actionForm(async()=>{enrollment=await api('/onboard/begin',{body:{token:invite},anonymous:true});await render();},submit(T('ابدأ تفعيل الحساب','Start account setup')))
  ],'auth');
+ const needsContact=enrollment.requiresContact===true;
  return panel([
   h2(T('فعّل التحقق بخطوتين','Set up two-step verification')),
-  p(T('استخدم البريد ورقم الهاتف المسجلين في دعوتك. اختر كلمة مرور وأضف المفتاح في تطبيق المصادقة.','Use the email and phone number recorded on your invitation. Set a password and add the key to your authenticator app.')),
+  p(needsContact?T('استخدم البريد ورقم الهاتف المسجلين في دعوتك. اختر كلمة مرور وأضف المفتاح في تطبيق المصادقة.','Use the email and phone number recorded on your invitation. Set a password and add the key to your authenticator app.'):T('اختر كلمة مرور وأضف المفتاح في تطبيق المصادقة.','Set a password and add the key to your authenticator app.')),
   p([T('الحساب: ','Account: '),node('bdi',{},enrollment.username||'')]),
   p([T('مفتاح التطبيق: ','Authenticator key: '),node('code',{dir:'ltr'},enrollment.secret||'')]),
   actionForm(async d=>{
    if(d.get('password')!==d.get('repeat'))throw new Error(T('كلمتا المرور غير متطابقتين.','The passwords do not match.'));
-   useSession(await api('/onboard/finish',{body:{token:invite,password:d.get('password'),code:d.get('code'),...contact(d)},anonymous:true}));
+   useSession(await api('/onboard/finish',{body:{token:invite,password:d.get('password'),code:d.get('code'),...(needsContact?contact(d):{})},anonymous:true}));
    if(!person())useSession(await api('/session'));
    if(!person())throw new Error(T('لم تُنشأ جلسة دخول.','A signed-in session was not created.'));
    enrollment=null;await choose('dashboard',false);
   },
-  emailField(),phoneField(),
+  needsContact?[emailField(),phoneField()]:null,
   input(T('كلمة مرور جديدة','New password'),'password','password',{autocomplete:'new-password',minlength:12,maxlength:180,required:true}),
   input(T('أعد كلمة المرور','Repeat password'),'repeat','password',{autocomplete:'new-password',minlength:12,maxlength:180,required:true}),
   input(T('الرمز المكوّن من 6 أرقام','Six-digit code'),'code','text',{autocomplete:'one-time-code',inputmode:'numeric',pattern:'[0-9]{6}',maxlength:6,required:true}),
@@ -301,16 +302,8 @@ async function authorities(){
   panel(list(synthetic,orgSummary)));
 }
 function inviteOutput(value){
- const wrap=node('div',{className:'callout'});
- const token=person()?.role==='owner'?phrase(value.token,''):'';let path='';
- if(value.queued===true)wrap.append(p(T('سُجلت دعوة في البيئة التجريبية. لم تُرسل رسالة بريد حقيقية.','The invitation was queued in Staging. No real email was sent.')));
- if(person()?.role==='owner'&&!token&&value.url){try{const u=new URL(value.url,location.origin);if(u.origin===location.origin&&(u.pathname==='/admin.html'||u.pathname==='/admin')){path=u.href;}}catch{}}
- if(!path&&token)path=new URL('/admin.html#invite='+encodeURIComponent(token),location.origin).href;
- if(!path){if(value.queued!==true)wrap.append(p(T('لم يُعرض رابط دعوة.','No invitation link was displayed.')));return wrap;}
- wrap.append(p(T('رابط خاص بالمدعو فقط. لا تشاركه مع أي شخص آخر.','This link is private to the invitee. Do not share it with anyone else.')));
- // Keep the invitation out of anchor prefetch, outside requests, and query strings as far as the server permits.
- wrap.append(node('code',{dir:'ltr'},path),row(button(T('نسخ الرابط','Copy link'),async()=>{try{await navigator.clipboard.writeText(path);toast(T('تم نسخ الرابط.','Invitation link copied.'));}catch{toast(T('النسخ الآلي غير متاح. حدّد الرابط وانسخه يدويًا.','Automatic copy was unavailable. Select and copy the link manually.'),true);}})));
- return wrap;
+ if(value.queued!==true)throw new Error(T('تعذّر تأكيد تجهيز الدعوة التجريبية.','The test invitation could not be confirmed.'));
+ return node('div',{className:'callout'},p(T('دعوة تجريبية جاهزة ولم تُرسل بالبريد الحقيقي.','A test invitation is ready; no real email was sent.')));
 }
 function inviteForm(organizations){
  const result=node('div',{id:'invitationResult','aria-live':'polite'});
