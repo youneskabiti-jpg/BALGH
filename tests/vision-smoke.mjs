@@ -13,6 +13,8 @@ try {
  browser=await chromium.launch();
  const page=await browser.newPage();
  const remote=[];
+ page.on('console',m=>{if(m.type()==='error')console.error('Browser:',m.text());});
+ page.on('response',r=>{if(r.status()>=400)console.error('Fixture asset status:',r.status(),new URL(r.url()).pathname);});
  page.on('request',request=>{if(!request.url().startsWith(home+'/'))remote.push(request.url());});
  await page.goto(home);
  const result=await page.evaluate(async()=>{
@@ -33,6 +35,7 @@ try {
    else ctx.drawImage(image,0,0,448,448);
    image.close();return c.convertToBlob({type:'image/jpeg',quality:.83});
   }
+  const blank=new OffscreenCanvas(224,224);blank.getContext('2d').fillRect(0,0,224,224);
   const dataset=[
    ['broken pipe','water',await tile('/issue-examples.png',0,0,true)],
    ['litter by road','roads',await tile('/road-public-litter.png')],
@@ -41,7 +44,7 @@ try {
    ['wildlife scene','wildlife',await tile('/issue-examples.png',0,1,true)],
    ['Liwa clean view',null,await tile('/liwa.webp')],
    ['mangrove clean view',null,await tile('/mangroves.webp')],
-   ['blank',null,await new OffscreenCanvas(224,224).convertToBlob({type:'image/jpeg',quality:.84})]
+   ['blank',null,await blank.convertToBlob({type:'image/jpeg',quality:.84})]
   ];
   try {
    const out=[];

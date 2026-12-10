@@ -40,6 +40,6 @@ self.onmessage=async({data})=>{
   const image=await RawImage.fromBlob(data.file);
   const rows=await (await model)(image,labels,{hypothesis_template:'A photo of {}.'});
   self.postMessage({job,category:choose(rows)});
- }catch{ self.postMessage({job,unavailable:true}); }
+ }catch(e){ console.error('Vision inference could not start:', e?.message || e?.name || 'Worker runtime error'); self.postMessage({job,unavailable:true}); }
  finally{busy=false;}
 };
