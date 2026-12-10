@@ -24,6 +24,42 @@ try {
  assert.equal(await page.locator('.tile-photo .photo-sheet').count(),5);
  assert.equal(await page.locator('.tile-photo.photo-real img[src="/mangroves.webp"]').count(),1);
  assert.equal(await page.getByText('مثال توضيحي مولّد',{exact:true}).count(),6);
+
+ const tiles=page.locator('[data-issue-tile]');
+ const first=()=>tiles.first().getAttribute('data-issue-tile');
+ assert.equal(await first(),'water');
+ // A scroll before the hold must not drag. Then exercise a real touch sequence between the top two cards.
+ await tiles.first().scrollIntoViewIfNeeded();
+ let origin=await page.locator('[data-issue-tile=coast]').locator('h3').boundingBox();
+ let target=await page.locator('[data-issue-tile=water]').locator('h3').boundingBox();
+ assert.ok(origin&&target);
+ const cdp=await context.newCDPSession(page);
+ const coords=b=>({x:Math.round(b.x+b.width/2),y:Math.round(b.y+b.height/2)});
+ const touch=(type,touchPoints)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints});
+ await touch('touchStart',[coords(origin)]);
+ await page.locator('.tile-moving[data-issue-tile=coast]').waitFor();
+ await touch('touchMove',[coords(target)]);
+ await page.locator('.tile-drop[data-issue-tile=water]').waitFor();
+ await touch('touchEnd',[]);
+ await page.waitForFunction(()=>document.querySelector('[data-issue-tile]')?.dataset.issueTile==='coast');
+ await page.waitForTimeout(550);
+ await page.locator('[data-pin-tile=roads]').focus();
+ await page.keyboard.press('Enter');
+ assert.equal(await first(),'roads');
+ await page.reload();
+ assert.equal(await first(),'roads');
+ const guest=await browser.newContext();
+ try{
+  const isolated=await guest.newPage();await isolated.goto(home);
+  assert.equal(await isolated.locator('[data-issue-tile]').first().getAttribute('data-issue-tile'),'water');
+ }finally{await guest.close();}
+ await page.locator('[data-issue-tile=roads] h3').click();
+ assert.equal(await page.locator('#cat').inputValue(),'roads');
+ await page.locator('[data-app-back]').click();
+ assert.equal(await first(),'roads');
+ await page.locator('[data-reset-tiles]').click();
+ assert.equal(await first(),'water');
+
  await page.locator('[data-category=roads]').click();
  assert.equal(await page.locator('#cat').inputValue(),'roads');
 
@@ -100,7 +136,7 @@ try {
  assert.equal((await deleting).status(),200);
  await report.waitFor({state:'detached'});
  assert.deepEqual(errors,[]);
- console.log('390px Chromium: GPS-denied fallback, touch pin, consent, save, authority, private match, cancel/delete passed');
+ console.log('390px Chromium: long-press reorder, keyboard pin, visitor isolation, saved order and report regression passed');
 } finally {
  await browser?.close();
  await svc?.close();

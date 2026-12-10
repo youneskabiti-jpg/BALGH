@@ -73,7 +73,7 @@ function backInApp(){
  }
  screenHistory.pop();go(previous,true);
 }
-function go(p,returning=false){if(!Object.hasOwn(pageNames,p))return;
+function go(p,returning=false){if(!Object.hasOwn(pageNames,p))return;tileReset();
  if(!returning&&page!==p){screenHistory.push(page);if(screenHistory.length>30)screenHistory.shift();}geoAttempt++;reportLoc=null;mapDraft.report=null;if(p!=='near')mapDraft.near=null;page=p;render();window.scrollTo(0,0);$('#app').focus({preventScroll:true});void load(p);}
 function guide(k){
  const v=data[k]||data.water;
@@ -91,10 +91,105 @@ function categoryPhoto(key){
  if(key==='roads')return '<div class="tile-photo photo-real"><img src="/road-public-litter.png" alt="'+esc(T('مخلفات على رصيف بجانب طريق','Litter on a sidewalk by a road'))+'" width="1536" height="1024" loading="lazy"><span>'+T('مثال توضيحي مولّد','AI-generated illustration')+'</span></div>';
  return '<div class="tile-photo photo-'+key+'"><img class="photo-sheet" src="/issue-examples.png" alt="'+esc(tr(photoExamples[key]))+'" width="1536" height="1024" loading="lazy"><span>'+T('مثال توضيحي مولّد','AI-generated illustration')+'</span></div>';
 }
+const categoryOrderKey='balgh-tile-order-v1';
+const defaultTileOrder=Object.keys(data).filter(k=>k!=='other');
+function validTileOrder(values){
+ const permitted=new Set(defaultTileOrder);
+ const given=Array.isArray(values)?values.filter(key=>typeof key==='string'&&permitted.has(key)):[];
+ return [...new Set([...given,...defaultTileOrder])];
+}
+function getTileOrder(){
+ try{return validTileOrder(JSON.parse(localStorage.getItem(categoryOrderKey)||'[]'));}
+ catch{return [...defaultTileOrder];}
+}
+let tileOrder=getTileOrder(),tileGesture=null,ignoreTileClickUntil=0,tileScrollFrame=0,tileNotice='';
+function moveTile(order,from,to){
+ if(!order.includes(from)||!Number.isInteger(to)||to<0||to>=order.length)return order;
+ const next=order.filter(key=>key!==from);next.splice(to,0,from);
+ return next.every((key,i)=>key===order[i])?order:next;
+}
+function saveTileOrder(next,message,focusKey){
+ tileOrder=validTileOrder(next);
+ try{localStorage.setItem(categoryOrderKey,JSON.stringify(tileOrder));}
+ catch{message+=T(' لن يُحفظ الترتيب بعد إغلاق الصفحة.',' The order will not be saved after closing this page.');}
+ tileNotice=message;
+ render();
+ if(focusKey)$('[data-pin-tile="'+focusKey+'"]')?.focus({preventScroll:true});
+}
+function tileReset(){
+ if(tileGesture){
+  clearTimeout(tileGesture.timer);
+  tileGesture.tile.classList.remove('tile-moving');
+  tileGesture.target?.classList.remove('tile-drop');
+ }
+ if(tileScrollFrame)cancelAnimationFrame(tileScrollFrame);
+ tileScrollFrame=0;tileGesture=null;
+}
+function tileFrom(target){
+ return target?.closest?.('[data-issue-tile]');
+}
+function tileInteractive(target){
+ return Boolean(target?.closest?.('a,button,input,select,textarea,[contenteditable]'));
+}
+function tileBegin(target,x,y,source){
+ if(page!=='home'||tileGesture||tileInteractive(target))return;
+ const tile=tileFrom(target);if(!tileOrder.includes(tile?.dataset.issueTile))return;
+ const g={tile,x,y,originX:x,originY:y,source,target:null,on:false,timer:0};
+ g.timer=setTimeout(()=>{
+  if(tileGesture!==g||page!=='home'||!tile.isConnected)return;
+  g.on=true;tile.classList.add('tile-moving');
+  const hint=$('#tileOrderStatus');if(hint)hint.textContent=T('حرّك البطاقة إلى مكانها الجديد ثم ارفع إصبعك.','Move to the new position, then release.');
+ },470);
+ tileGesture=g;
+}
+function tileSetTarget(g){
+ const target=tileFrom(document.elementFromPoint(g.x,g.y));
+ const candidate=target!==g.tile&&tileOrder.includes(target?.dataset.issueTile)?target:null;
+ if(g.target===candidate)return;
+ g.target?.classList.remove('tile-drop');g.target=candidate;g.target?.classList.add('tile-drop');
+}
+function tileAutoScroll(){
+ const g=tileGesture;if(!g?.on){tileScrollFrame=0;return;}
+ const y=g.y,dy=y<60?-12:y>window.innerHeight-60?12:0;
+ if(!dy){tileScrollFrame=0;return;}
+ window.scrollBy(0,dy);tileSetTarget(g);tileScrollFrame=requestAnimationFrame(tileAutoScroll);
+}
+function tileMove(e,x,y,source){
+ const g=tileGesture;if(!g||g.source!==source)return;
+ if(!g.on){if(Math.hypot(x-g.originX,y-g.originY)>9)tileReset();return;}
+ if(e.cancelable)e.preventDefault();g.x=x;g.y=y;tileSetTarget(g);
+ if(!tileScrollFrame&&(y<60||y>window.innerHeight-60))tileScrollFrame=requestAnimationFrame(tileAutoScroll);
+}
+function tileEnd(e,source,cancelled=false){
+ const g=tileGesture;if(!g||g.source!==source)return;
+ const from=g.tile.dataset.issueTile,to=tileOrder.indexOf(g.target?.dataset.issueTile);
+ tileReset();if(!g.on)return;
+ if(e.cancelable)e.preventDefault();ignoreTileClickUntil=Date.now()+500;
+ if(!cancelled&&to>=0){const next=moveTile(tileOrder,from,to);if(next!==tileOrder){saveTileOrder(next,T('تم حفظ ترتيب البطاقات.','Card order saved.'));return;}}
+ const hint=$('#tileOrderStatus');if(hint)hint.textContent='';
+}
+document.addEventListener('touchstart',e=>{
+ const t=e.touches[0];if(e.touches.length===1&&t)tileBegin(e.target,t.clientX,t.clientY,'touch');else tileReset();
+},{passive:true});
+document.addEventListener('touchmove',e=>{const t=e.touches[0];if(t)tileMove(e,t.clientX,t.clientY,'touch');},{passive:false});
+document.addEventListener('touchend',e=>tileEnd(e,'touch'),{passive:false});
+document.addEventListener('touchcancel',e=>tileEnd(e,'touch',true));
+document.addEventListener('pointerdown',e=>{if(e.pointerType!=='touch'&&e.button===0)tileBegin(e.target,e.clientX,e.clientY,'pointer');});
+document.addEventListener('pointermove',e=>{if(e.pointerType!=='touch')tileMove(e,e.clientX,e.clientY,'pointer');});
+document.addEventListener('pointerup',e=>tileEnd(e,'pointer'));
+document.addEventListener('pointercancel',e=>tileEnd(e,'pointer',true));
+document.addEventListener('dragstart',e=>{if(tileFrom(e.target)&&!tileInteractive(e.target))e.preventDefault();});
+document.addEventListener('contextmenu',e=>{if(tileFrom(e.target)&&!tileInteractive(e.target))e.preventDefault();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&tileGesture)tileEnd(e,tileGesture.source,true);});
+
 function home(){
  const panel='<section class="hero"><div><span class="eyebrow">TATWEER • AL DHAFRA • ENVIRONMENT</span><h1>'+T('كل بلاغ بداية حماية.','Every report starts protection.')+'</h1><p>'+T('أداة بسيطة لأهل الظفرة وزوارها: بلّغ بأمان، اعرف الجهة المناسبة، وتابع ما تغيّر بالدليل.','A simple tool for Al Dhafra residents and visitors: document safely, find the right service, and follow up with evidence.')+'</p><div class="row">'+btn(T('ابدأ بلاغًا','Start a report'),'data-go="report"')+btn(T('ابحث عن جهة مناسبة','Find the right service'),'data-go="near"','hero-secondary')+'</div><p class="hero-credit">'+'<a href="/photo-credits.html">'+T('صورة ليوا: حقوق الصورة','Liwa photo: credits')+'</a></p></div></section>';
  return panel+notice(T('BALGH نموذج هاكاثون مستقل. لا يرسل بلاغات تلقائيًا ولا يحلّ محل الجهات الرسمية. استخدم بيانات خيالية وصورًا توضيحية فقط في العرض.','BALGH is an independent hackathon demo. It does not send official reports or replace authorities. Use only fictional data and illustrative images in the demo.'))+
- '<h2>'+T('اختر المشكلة التي رأيتها','Choose the issue you noticed')+'</h2><div class="grid cards">'+Object.entries(data).filter(([k])=>k!=='other').map(([k,d])=>'<article class="card tile">'+categoryPhoto(k)+'<div class="inside"><h3>'+esc(tr(d.name))+'</h3><p>'+esc(tr(d.threat))+'</p>'+(k==='coast'?'<a class="small tile-credit" href="/photo-credits.html">'+T('حقوق الصورة','Photo credits')+'</a>':'')+btn(T('ابدأ من هنا','Start here'),'data-category="'+k+'"','outline')+'</div></article>').join('')+'</div><h2>'+T('شارك وتابع الأثر','Participate and follow progress')+'</h2><div class="grid">'+box(T('مبادرات خضراء','Green initiatives'),'<p>'+T('اقترح مبادرة أو صوّت طوعًا.','Propose an idea or vote voluntarily.')+'</p>'+btn(T('استكشف المبادرات','Explore initiatives'),'data-go="ideas"','outline'))+box(T('أدلة التقدم','Evidence of progress'),'<p>'+T('نتائج ذاتية ومراجعات منفصلة دون مبالغة.','Separate self-reported updates and reviewer outcomes.')+'</p>'+btn(T('عرض الأثر','View impact'),'data-go="impact"','outline'))+box(T('قياس ميداني بسيط','Simple field check'),'<p>'+T('عدّ القطع قبل وبعد من نفس نقطة التصوير.','Count before and after from the same photo point.')+'</p>'+btn(T('افتح بطاقة القياس','Open the field card'),'data-go="field"','outline'))+'</div>';
+ '<h2>'+T('اختر المشكلة التي رأيتها','Choose the issue you noticed')+'</h2><p class="small tile-order-hint">'+T('اضغط مطولًا واسحب البطاقة، أو استخدم زر ↑ لتثبيتها في الأعلى. الترتيب لهذا المتصفح فقط.','Press and hold to drag a card, or use ↑ to pin it to the top. This order is for this browser only.')+'</p>'+
+ '<div id="tileOrderStatus" class="small muted" role="status">'+esc(tileNotice)+'</div>'+
+ (tileOrder.some((k,i)=>k!==defaultTileOrder[i])?btn(T('إعادة الترتيب الأصلي','Reset card order'),'data-reset-tiles="1"','outline small tile-order-reset'):'')+
+ '<div class="grid cards" id="issueTiles">'+tileOrder.map(k=>[k,data[k]]).map(([k,d])=>'<article class="card tile" data-issue-tile="'+k+'">'+categoryPhoto(k)+
+ '<button type="button" class="tile-pin" data-pin-tile="'+k+'" title="'+T('ثبّت في الأعلى','Pin to top')+'" aria-label="'+esc(T('ثبّت في الأعلى: ','Pin to top: ')+tr(d.name))+'">↑</button>'+'<div class="inside"><h3>'+esc(tr(d.name))+'</h3><p>'+esc(tr(d.threat))+'</p>'+(k==='coast'?'<a class="small tile-credit" href="/photo-credits.html">'+T('حقوق الصورة','Photo credits')+'</a>':'')+btn(T('ابدأ من هنا','Start here'),'data-category="'+k+'"','outline')+'</div></article>').join('')+'</div><h2>'+T('شارك وتابع الأثر','Participate and follow progress')+'</h2><div class="grid">'+box(T('مبادرات خضراء','Green initiatives'),'<p>'+T('اقترح مبادرة أو صوّت طوعًا.','Propose an idea or vote voluntarily.')+'</p>'+btn(T('استكشف المبادرات','Explore initiatives'),'data-go="ideas"','outline'))+box(T('أدلة التقدم','Evidence of progress'),'<p>'+T('نتائج ذاتية ومراجعات منفصلة دون مبالغة.','Separate self-reported updates and reviewer outcomes.')+'</p>'+btn(T('عرض الأثر','View impact'),'data-go="impact"','outline'))+box(T('قياس ميداني بسيط','Simple field check'),'<p>'+T('عدّ القطع قبل وبعد من نفس نقطة التصوير.','Count before and after from the same photo point.')+'</p>'+btn(T('افتح بطاقة القياس','Open the field card'),'data-go="field"','outline'))+'</div>';
 }
 function photoFields(prefix,required=true,pair=false){
  return '<fieldset class="upload" data-photo-slot="'+prefix+'"><legend>'+(prefix==='before'?T('قبل','Before'):pair?T('بعد (اختياري)','After (optional)'):T('بعد المعالجة','After resolution'))+'</legend><p class="muted">'+T('استخدم صورة توضيحية لا تُظهر أشخاصًا أو لوحات أو مواقع حساسة. JPEG / PNG / WebP حتى 15 ميغابايت.','Use an illustrative image without people, plates or sensitive locations. JPEG / PNG / WebP, up to 15 MB.')+'</p><div class="photo-actions"><label class="pick"><span>'+T('رفع صورة','Upload a photo')+'</span><input type="file" name="'+prefix+'Upload" accept="image/jpeg,image/png,image/webp"></label><label class="pick"><span>'+T('التقاط بالكاميرا','Take a photo')+'</span><input type="file" name="'+prefix+'Camera" accept="image/jpeg,image/png,image/webp" capture="environment"></label></div><output class="photo-status" aria-live="polite">'+T('لم تُضف صورة بعد.','No photo added yet.')+'</output>'+(pair?btn(T('إزالة الصورة','Remove photo'),'data-clear-photo="'+prefix+'" hidden','outline small'):'')+check(pair&&prefix==='after'?'afterPhotoConsent':'photoConsent',T('أوافق على حفظ هذه الصورة داخل بلّغ.','I agree to store this photo in BALGH.'),required)+'</fieldset>';
@@ -466,8 +561,19 @@ document.addEventListener('input',e=>{
  if(f?.dataset.resolve&&e.target.name==='note')afterDraft.set(f.dataset.resolve,e.target.value);
 });
 document.addEventListener('click',async e=>{
- const b=e.target.closest('button');if(!b||b.disabled)return;
+ const b=e.target.closest('button');
+ const tile=tileFrom(e.target);
+ if(tile&&Date.now()<ignoreTileClickUntil){e.preventDefault();return;}
+ if(!b){
+  if(page==='home'&&tile&&!tileInteractive(e.target)&&tileOrder.includes(tile.dataset.issueTile)){selected=tile.dataset.issueTile;return go('report');}
+  return;
+ }
+ if(b.disabled)return;
  const d=b.dataset;
+ if(d.pinTile&&page==='home'&&tileOrder.includes(d.pinTile)){
+  return saveTileOrder(moveTile(tileOrder,d.pinTile,0),T('تم تثبيت البطاقة في الأعلى.','Card pinned at the top.'),d.pinTile);
+ }
+ if(d.resetTiles&&page==='home')return saveTileOrder(defaultTileOrder,T('رجع الترتيب الأصلي.','Original card order restored.'),defaultTileOrder[0]);
  if(mapAction(e,b,d))return;
  if(d.reportHandoff){
   const r=records.find(x=>x.kind==='report'&&x.id===d.reportHandoff);
