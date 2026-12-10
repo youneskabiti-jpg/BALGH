@@ -278,7 +278,7 @@ async function operate(c,a,id,b){
   need(assignee?.role!=='owner'&&has(assignee,'viewReports'),409,'This team member is not eligible');
   need(a.role==='owner'||a.role==='staff'&&assignee.role==='staff'||a.organizationId&&a.organizationId===assignee.organizationId,403,'Assignment must stay within scope');
   const dest={...r,assigned_to:assignee.id,organization_id:assignee.organizationId};
-  need(await inScope(c,assignee,dest),409,'Assignee does not cover this area or category');
+  need(await inScope(c,assignee,dest),403,'Assignee does not cover this area or category');
   need(await run(c,'UPDATE admin_reports SET assigned_to=$1,organization_id=$2,updated_at=$3 WHERE id=$4',assignee.id,assignee.organizationId,at,id)===1,409,'Assignment was not applied');detail=assignee.id;
  }else{
   const next=b.action==='close'?'closed':b.status;

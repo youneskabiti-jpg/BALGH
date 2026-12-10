@@ -262,6 +262,20 @@ test('isolated HTTP authorization, public tracking and administrative audit',{sk
   status(await post(manager,accessPath,{status:'active',areas:['liwa'],categories:['roads'],permissions:['viewReports','viewExactGps']}),403,404);
   status(await post(manager,accessPath,{status:'suspended',areas:['liwa'],categories:['roads'],permissions:['viewReports']}),200,201);
   const disabled=await get(helper,adminPath+'/reports');status(disabled,401,403);
+  const restricted=new Pool({connectionString:appURL,max:1});
+  try{
+   await assert.rejects(restricted.query('SELECT payload FROM admin_delivery_outbox'),e=>e.code==='42501');
+   const c=await restricted.connect();
+   try{
+    await c.query('BEGIN');
+    await c.query("SELECT set_config('balgh.tracking_digest',$1,true)",[digestToken(intake.trackingCode)]);
+    assert.equal((await c.query('SELECT count(*)::int AS n FROM admin_reports')).rows[0].n,1);
+    assert.equal((await c.query('SELECT count(*)::int AS n FROM admin_gps')).rows[0].n,0);
+    assert.equal((await c.query("SELECT count(*)::int AS n FROM admin_messages WHERE kind='internal'")).rows[0].n,0);
+    assert.equal((await c.query("SELECT count(*)::int AS n FROM admin_photos WHERE kind='before' OR shared=false")).rows[0].n,0);
+    await c.query('ROLLBACK');
+   } finally {c.release();}
+  }finally{await restricted.end();}
   const events=status(await get(owner,adminPath+'/audit'),200).events;
   assert.ok(Array.isArray(events)&&events.length>=12);
   for(const secret of [ownerToken,setup.secret,invite,hc.email,hc.phone,intake.trackingCode,photo,pw,note,reply]){
