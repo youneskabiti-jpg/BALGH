@@ -1,7 +1,7 @@
-name: BALGH GPS and directory verification
+name: BALGH measurement tools verification
 on:
   push:
-    branches: [gps-directory-beta]
+    branches: [measurement-tools-beta]
   workflow_dispatch:
 permissions:
   contents: read

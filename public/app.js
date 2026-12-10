@@ -299,7 +299,8 @@ function shareSummary(r){
   T('القطع قبل / بعد: ','Pieces before / after: ')+fieldDraft.before+' / '+fieldDraft.after,
   T('فرق العدّ (قبل ناقص بعد): ','Count difference (before minus after): ')+(fieldDraft.before-fieldDraft.after),
   ...(fieldDraft.net===null?[]:[T('صافي الوزن (كغ): ','Net weight (kg): ')+fieldDraft.net]),
-  T('أفاد المبلّغ أن المقارنة لنفس المساحة وزاوية التصوير.','The reporter indicated the same area and camera angle were used.')
+  ...(fieldDraft.example?[T('مثال رقمي فقط، ليس قياسًا حقيقيًا.','Example only, not an actual measurement.')]:[]),
+  T('المقارنة لنفس المساحة. التصوير غير مطلوب.','Both counts refer to the same area. Photos are not required.')
  ].join('\n');
  const p=r.payload||r;
  return [
@@ -483,25 +484,59 @@ function ideas(){
  (!i.volunteered?'<form class="subform" data-volunteer-form="'+esc(i.id)+'">'+check('consent',T('أوافق على تسجيل اهتمام تطوعي مجهول، ولا يعد حجزًا أو تأكيدًا.','I consent to recording anonymous volunteering interest; this is not a booking or confirmation.'),true)+'<button type="submit">'+T('أبدِ اهتمامًا بالتطوع','Express interest')+' · '+num(i.volunteers)+'</button></form>':'')+'</article>').join(''):plain('لا توجد مبادرات منشورة بعد.','No published initiatives yet.'))+
  '</section></div><h2>'+T('مبادراتي المحفوظة','My saved ideas')+'</h2>'+(saved.length?saved.map(r=>box(r.payload.title,'<p>'+esc(r.payload.description)+'</p>'+(r.payload.publishConsent?btn(T('اسحب نشر المبادرة','Unpublish idea'),'data-privacy="'+esc(r.id)+'" data-privacy-key="publish"','outline'):''))).join(''):plain('لا توجد أفكار محفوظة.','No saved ideas.'));
 }
+const waterPeriods={day:['يوم','One day'],week:['أسبوع','One week'],month:['شهر','One month'],same:['مدة متساوية أخرى','Another equal period']};
+function measureDifference(before,after){
+ if(!Number.isFinite(before)||!Number.isFinite(after)||before<0||after<0)return null;
+ const delta=Math.round((before-after)*1e6)/1e6;
+ return {delta,pct:before===0?null:Math.abs(delta/before)*100};
+}
+function measureWords(before,after,kind){
+ const v=measureDifference(before,after);if(!v)return '';
+ const unit=kind==='water'?T(' لتر',' L'):T(' قطعة',' pieces');
+ if(v.delta===0)return T('لا تغيير','No change');
+ const label=v.delta>0?(kind==='water'?T('توفير تقديري: ','Estimated saving: '):T('انخفاض: ','Decrease: ')):T('زيادة: ','Increase: ');
+ const percentage=v.pct===null?T(' · لا يمكن حساب النسبة لأن قراءة «قبل» صفر.',' · No percentage because the before value is zero.'):' · '+num(v.pct)+T('٪','%');
+ return label+num(Math.abs(v.delta))+unit+percentage;
+}
+function waterValues(form){
+ const b=String(form.elements.baseline.value).trim(),a=String(form.elements.current.value).trim();
+ const scale=form.elements.waterUnit.value==='m3'?1000:1;
+ const before=Number(b)*scale,after=Number(a)*scale;
+ if(b===''||a===''||!measureDifference(before,after)||before>1e9||after>1e9)return null;
+ return {before,after};
+}
+function updateWaterPreview(form){
+ const dest=$('#waterDiff');if(!dest)return;
+ const v=waterValues(form);dest.textContent=v?measureWords(v.before,v.after,'water'):T('أدخل قيمتين صالحتين للمقارنة.','Enter two valid values to compare.');
+}
 function farm(){
  const vals=records.filter(r=>r.kind==='water');
- return section('05 · BALGH',T('قياس فرق استهلاك المياه','Measure water-use differences'),T('استخدم فترتين متساويتين وأرقامًا تجريبية. الفارق لا يثبت أن إجراءً ما سبّب التوفير.','Use equal periods and sample readings. The difference does not prove a causal saving.'))+
- '<div class="split"><form id="waterForm" class="panel">'+input(T('اسم التجربة','Trial name'),'title','maxlength="120" required')+
- select(T('المنطقة','Area'),'area',areaOpts())+input(T('قبل (لتر)','Before (litres)'),'baseline','type="number" min="0" max="1000000000" step="any" required')+
- input(T('بعد (لتر)','After (litres)'),'current','type="number" min="0" max="1000000000" step="any" required')+
- text(T('الفترة وطريقة القياس','Period and measurement method'),'description','required maxlength="1500"')+'<output id="waterDiff" class="live-value" aria-live="polite">'+T('أدخل القراءتين لحساب الفارق.','Enter both readings to calculate the difference.')+'</output><button type="submit">'+T('احفظ القياس الذاتي','Save self-reported measurement')+'</button></form><aside>'+guide('farm')+'</aside></div>'+
- '<div class="grid">'+vals.map(r=>box(r.payload.title,'<div class="stat">'+num(r.payload.baseline-r.payload.current)+' L</div><p>'+T('فارق مُبلّغ عنه ذاتيًا','Self-reported difference')+'</p><p>'+esc(r.payload.description)+'</p>')).join('')+'</div>';
+ return section('05 · BALGH',T('حاسبة المياه','Water calculator'),T('قارن الاستهلاك خلال مدتين متساويتين. استخدم استهلاك الفترة، لا القراءة التراكمية للعداد.','Compare water use over two equal periods. Enter the amount used in each period, not the cumulative meter reading.'))+
+ '<div class="split"><form id="waterForm" class="panel">'+
+ '<div class="measurement-example"><strong>'+T('مثال: 100 لتر في أسبوع، ثم 80 لترًا في أسبوع مماثل.','Example: 100 L in one week, then 80 L in a comparable week.')+'</strong>'+btn(T('جرّب المثال','Try the example'),'data-water-example="1"','outline small')+'</div>'+
+ select(T('الوحدة','Unit'),'waterUnit',options([['l',T('لتر','Litres')],['m3',T('متر مكعّب (م³)','Cubic metres (m³)')]],'l'),'waterUnit')+
+ select(T('مدة كل فترة','Length of each period'),'waterPeriod',options(Object.entries(waterPeriods).map(([k,v])=>[k,tr(v)]),'week'))+
+ '<div class="grid">'+input(T('الاستهلاك قبل','Use before'),'baseline','type="number" min="0" max="1000000000" step="any" required')+
+ input(T('الاستهلاك بعد','Use after'),'current','type="number" min="0" max="1000000000" step="any" required')+'</div>'+
+ '<output id="waterDiff" class="live-value" aria-live="polite">'+T('أدخل القراءتين لحساب الفارق.','Enter both readings to calculate the difference.')+'</output>'+
+ '<p class="small">'+T('النتيجة تقدير مبني على مدخلاتك، وليست أثرًا مثبتًا. 1 م³ = 1,000 لتر.','The result is based on your inputs, not verified impact. 1 m³ = 1,000 L.')+'</p>'+
+ '<details class="panel-disclosure"><summary>'+T('حفظ قياس خاص (اختياري)','Save a private measurement (optional)')+'</summary>'+
+ input(T('اسم القياس','Measurement name'),'title','maxlength="120"')+select(T('المنطقة','Area'),'area',areaOpts())+
+ text(T('طريقة القياس أو ملاحظة (اختياري)','Method or note (optional)'),'description','maxlength="1500"')+
+ check('equalPeriod',T('القيمتان لاستهلاك فترتين متساويتين.','Both values represent usage over equal periods.'))+
+ '<button type="submit">'+T('احفظ القياس الذاتي','Save self-reported measurement')+'</button></details></form><aside>'+guide('farm')+'</aside></div>'+
+ '<div class="grid">'+vals.map(r=>box(esc(r.payload.title),'<div class="stat">'+esc(measureWords(r.payload.baseline,r.payload.current,'water'))+'</div><p>'+T('فارق مبلّغ عنه ذاتيًا','Self-reported difference')+'</p><p>'+esc(r.payload.description)+'</p>')).join('')+'</div>';
 }
 function fieldCheck(){
- const result=fieldDraft?'<div class="field-result panel" id="fieldResult" tabindex="-1"><span class="tag neutral">'+T('مسودة ذاتية غير مراجَعة','Self-reported draft, not verified')+'</span><h2>'+T('مسودة الدليل القابلة للإرفاق','Evidence draft you can attach')+'</h2><p>'+T('عدد القطع المرئية قبل / بعد: ','Visible pieces before / after: ')+num(fieldDraft.before)+' / '+num(fieldDraft.after)+'</p><p>'+T('الفارق في العدّ: ','Count difference: ')+num(fieldDraft.before-fieldDraft.after)+'</p>'+(fieldDraft.net===null?'':'<p>'+T('صافي وزن المخلفات العادية: ','Net ordinary litter weight: ')+num(fieldDraft.net)+' kg</p>')+'<p class="small">'+T('لا يمثل فرق العدّ أثرًا مؤكدًا. اختلاف زاوية التصوير أو المساحة يضعف المقارنة.','The count difference is not a verified impact. A changed photo angle or area weakens comparison.')+'</p><div class="row">'+btn(T('انقل المسودة إلى البلاغ','Use in a report'),'data-field-attach="1"')+btn(T('اطبع بطاقة القياس','Print field sheet'),'data-field-print="1"','outline')+'</div>'+sharePanel('share-field',shareSummary())+'</div>':'';
- return '<section class="field-page">'+section('FIELD · BALGH',T('بطاقة دليل ميداني','Field evidence card'),T('اختبار مبسّط للمخلفات العادية فقط، دون إرسال أو حفظ تلقائي.','A simple check for ordinary litter only, with no automatic save or submission.'))+
+ const result=fieldDraft?'<div class="field-result panel" id="fieldResult" tabindex="-1"><span class="tag neutral">'+T('مسودة ذاتية غير مراجَعة','Self-reported draft, not verified')+'</span><h2>'+T('مسودة الدليل القابلة للإرفاق','Evidence draft you can attach')+'</h2><p>'+T('عدد القطع المرئية قبل / بعد: ','Visible pieces before / after: ')+num(fieldDraft.before)+' / '+num(fieldDraft.after)+'</p><p>'+(fieldDraft.example?T('مثال: ','Example: '):'')+measureWords(fieldDraft.before,fieldDraft.after,'field')+'</p>'+(fieldDraft.net===null?'':'<p>'+T('صافي وزن المخلفات العادية: ','Net ordinary litter weight: ')+num(fieldDraft.net)+' kg</p>')+'<p class="small">'+T('هذا فرق في العدّ، مو أثر متحقق. قارن المساحة نفسها من مكان آمن؛ التصوير اختياري.','This is a count difference, not verified impact. Compare the same area from a safe spot; photos are optional.')+'</p><div class="row">'+(fieldDraft.example?'':btn(T('انقل المسودة إلى البلاغ','Use in a report'),'data-field-attach="1"'))+btn(T('اطبع بطاقة القياس','Print field sheet'),'data-field-print="1"','outline')+'</div>'+sharePanel('share-field',shareSummary())+'</div>':'';
+ return '<section class="field-page">'+section('FIELD · BALGH',T('القياس الميداني','Field check'),T('اختبار مبسّط للمخلفات العادية فقط، دون إرسال أو حفظ تلقائي.','A simple check for ordinary litter only, with no automatic save or submission.'))+
  notice(T('لا تلمس الأجهزة أو المخلفات الحادة أو المواد المجهولة. لا تدخل الطرق أو المياه أو المواقع المحمية. اكتفِ بالتوثيق من مكان آمن وأبلغ الجهة المختصة.','Do not handle sharp, powered or unknown waste. Avoid roads, water and protected areas. Observe safely and notify the appropriate authority.'))+
- '<ol class="field-checklist"><li>'+T('اختر نقطة تصوير آمنة وحدودًا واضحة للمساحة.','Choose a safe photo point and mark the same visible area.')+'</li><li>'+T('التقط صورة قبل وبعد من نفس النقطة والزاوية، دون إظهار أشخاص أو لوحات.','Use the same point and angle before and after, without people or number plates.')+'</li><li>'+T('عدّ القطع المرئية، وإذا وزنت مخلفات عادية، اطرح وزن الوعاء الفارغ.','Count visible pieces. If you weigh ordinary litter, subtract the empty container weight.')+'</li></ol>'+
- '<form id="fieldForm" class="panel"><div class="grid">'+input(T('القطع قبل','Pieces before'),'before','type="number" min="0" max="100000" step="1" required',fieldDraft?.before??'')+
+ '<ol class="field-checklist"><li>'+T('اختر مكانًا آمنًا وحدّد مساحة واضحة للعدّ.','Choose a safe spot and define the area to count.')+'</li><li>'+T('عدّ القطع قبل وبعد في نفس المساحة. الصورة اختيارية، ومن دون أشخاص أو لوحات.','Count before and after within the same area. Photos are optional and must not show people or plates.')+'</li><li>'+T('عدّ القطع المرئية، وإذا وزنت مخلفات عادية، اطرح وزن الوعاء الفارغ.','Count visible pieces. If you weigh ordinary litter, subtract the empty container weight.')+'</li></ol>'+
+ '<form id="fieldForm" class="panel"><div class="measurement-example"><strong>'+T('مثال: قبل 14 قطعة، وبعد قطعتان.','Example: 14 pieces before, 2 after.')+'</strong>'+btn(T('جرّب المثال','Try the example'),'data-field-example="1"','outline small')+'</div><div class="grid">'+input(T('القطع قبل','Pieces before'),'before','type="number" min="0" max="100000" step="1" required',fieldDraft?.before??'')+
  input(T('القطع بعد','Pieces after'),'after','type="number" min="0" max="100000" step="1" required',fieldDraft?.after??'')+
  input(T('الوزن الإجمالي (كغ، اختياري)','Gross weight (kg, optional)'),'gross','type="number" min="0" max="5000" step="0.01"',fieldDraft?.gross??'')+
  input(T('وزن الوعاء الفارغ (كغ، اختياري)','Empty container (kg, optional)'),'tare','type="number" min="0" max="5000" step="0.01"',fieldDraft?.tare??'')+'</div>'+
- check('sameArea',T('العدّان لنفس المساحة وزاوية التصوير.','Both counts use the same area and photo angle.'),true,Boolean(fieldDraft))+'<button type="submit">'+T('احسب مسودة الدليل','Calculate evidence draft')+'</button></form>'+result+'</section>';
+ check('sameArea',T('العدّان لنفس المساحة.','Both counts cover the same area.'),true,Boolean(fieldDraft&&!fieldDraft.example))+'<button type="submit">'+T('احسب مسودة الدليل','Calculate evidence draft')+'</button></form>'+result+'</section>';
 }
 function impact(){
  const rr=records.filter(r=>r.kind==='report'),mineResolved=rr.filter(r=>r.payload?.status==='resolved').length;
@@ -675,10 +710,7 @@ document.addEventListener('change',e=>{
 document.addEventListener('input',e=>{
  const f=e.target.form;if(f?.id==='wasteAreaForm'&&e.target.name==='wasteArea')wasteDraft=e.target.value;if(f?.id==='sharePointForm')pointDraft={address:f.elements.pointAddress.value,note:f.elements.pointNote.value};if(f&&f.closest?.('#app')&&f.id!=='nearAreaForm')changedForms.add(f);if(f?.id==='reportForm'&&['title','description','area','areaManual'].includes(e.target.name))syncReport();
  if(f?.id==='reportForm'&&['areaManual','manualType'].includes(e.target.name)){const out=$('#ownSimilar');if(out)out.textContent='';}
- if(f?.id==='waterForm'){
-  const a=f.elements.baseline.value,b=f.elements.current.value;
-  $('#waterDiff').textContent=a&&b?T('الفارق التقريبي: ','Difference: ')+num(Number(a)-Number(b))+' L':T('أدخل القراءتين لحساب الفارق.','Enter both readings to calculate the difference.');
- }
+ if(f?.id==='waterForm'){if(['baseline','current','waterUnit'].includes(e.target.name))delete f.dataset.example;updateWaterPreview(f);}
  if(f?.dataset.resolve&&e.target.name==='note')afterDraft.set(f.dataset.resolve,e.target.value);
 });
 document.addEventListener('click',async e=>{
@@ -827,7 +859,15 @@ document.addEventListener('click',async e=>{
   return;
  }
  if(d.fieldPrint)return window.print();
- if(d.fieldAttach&&fieldDraft){
+ if(d.waterExample&&page==='farm'){
+  const form=b.form;if(!form||form.id!=='waterForm')return;
+  form.elements.waterUnit.value='l';form.elements.waterPeriod.value='week';form.elements.baseline.value='100';form.elements.current.value='80';
+  form.elements.equalPeriod.checked=false;form.dataset.example='1';updateWaterPreview(form);return;
+ }
+ if(d.fieldExample&&page==='field'){
+  fieldDraft={before:14,after:2,gross:4.2,tare:1,net:3.2,example:true};render();$('#fieldResult')?.focus();return;
+ }
+ if(d.fieldAttach&&fieldDraft&&!fieldDraft.example){
   const m=fieldDraft, counts=T('بطاقة القياس الذاتي: ','Self-reported field draft: ')+m.before+' → '+m.after+T(' قطعة مرئية؛ نفس المساحة والزاوية.',' visible pieces; same area and angle.');
   const mass=m.net===null?'':T(' صافي الوزن: ',' Net weight: ')+m.net+T(' كغ.',' kg.');
   reportDraft={...reportDraft,title:reportDraft.title||T('قياس مخلفات المخيم','Campsite litter field check'),description:[reportDraft.description,counts+mass].filter(Boolean).join('\n').slice(0,1500)};
@@ -897,7 +937,8 @@ document.addEventListener('submit',async e=>{
   if(!fd.has('sameArea')||bv===''||av===''||!Number.isInteger(before)||!Number.isInteger(after)||before<0||after<0||before>100000||after>100000||((gross===null)!==(tare===null))||(gross!==null&&(!Number.isFinite(gross)||!Number.isFinite(tare)||gross<tare||tare<0||gross>5000))){
    toast(T('أدخل عددين صحيحين لنفس المنطقة، والوزن الإجمالي ووزن الوعاء معًا عند استخدام الميزان.','Enter two whole counts for the same area. When weighing, enter both weights; gross must be at least the empty weight.'),true);return;
   }
-  fieldDraft={before,after,gross,tare,net:gross===null?null:Math.round((gross-tare)*100)/100};render();$('#fieldResult')?.focus();return;
+  const example=Boolean(fieldDraft?.example&&before===14&&after===2&&gross===4.2&&tare===1);
+  fieldDraft={before,after,gross,tare,net:gross===null?null:Math.round((gross-tare)*100)/100,example};render();$('#fieldResult')?.focus();return;
  }
  if(!kind&&!form.dataset.resolve&&!form.dataset.volunteerForm&&!form.dataset.review&&form.id!=='loginForm')return;
  e.preventDefault();const b=form.querySelector('button[type="submit"]');if(!b||b.disabled)return;
@@ -922,7 +963,14 @@ document.addEventListener('submit',async e=>{
     payload.reviewConsent=fd.has('reviewConsent');
     if(fd.has('locationConsent')&&reportLoc){payload.locationConsent=true;payload.location=reportLoc;}
    } else if(kind==='idea'){payload.publishConsent=fd.has('publishConsent');}
-   else {payload.baseline=Number(get('baseline'));payload.current=Number(get('current'));}
+   else {
+    const v=waterValues(form);
+    if(form.dataset.example)throw Error(T('هذا مثال فقط. غيّر الأرقام إلى قياساتك قبل الحفظ.','This is the example. Enter your own readings before saving.'));
+    if(!v||!fd.has('equalPeriod')||!Object.hasOwn(waterPeriods,get('waterPeriod')))throw Error(T('تحقق من القيم، وأكّد أن الفترتين متساويتان.','Check the values and confirm the periods are equal.'));
+    payload.title=get('title').trim()||T('قياس مياه','Water measurement');
+    payload.description=T('مدة كل فترة: ','Length of each period: ')+tr(waterPeriods[get('waterPeriod')])+'. '+get('description');
+    payload.baseline=v.before;payload.current=v.after;
+   }
    await api('/api/records','POST',payload);await refreshRecords();
    if(kind==='report'){reportDraft={};reportLoc=null;go('track');}
    else if(kind==='idea'){form.reset();await load('ideas');}else render();
