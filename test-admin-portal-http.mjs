@@ -193,6 +193,19 @@ test('isolated HTTP authorization, public tracking and administrative audit',{sk
    assert.equal(status(await post(u,adminPath+'/login',{username,password:pw,code:codeAt(secret)}),200).user.id,id);
    return u;
   }
+  status(await post(owner,adminPath+'/authorities',{name:'Not to be activated',type:'authority',areas:['liwa'],categories:['roads'],confirmedSynthetic:false}),400,403);
+  const authOrg=status(await post(owner,adminPath+'/authorities',{name:'Synthetic environmental authority',type:'authority',areas:['liwa'],categories:['roads'],confirmedSynthetic:true}),201).organization;
+  const volOrg=status(await post(owner,adminPath+'/authorities',{name:'Synthetic approved volunteers',type:'volunteer',areas:['liwa'],categories:['roads'],confirmedSynthetic:true}),201).organization;
+  const authority=await fixtureUser('authority',[],{role:'authority',organization:authOrg.id});
+  const volunteer=await fixtureUser('volunteer',[],{role:'volunteer',organization:volOrg.id});
+  status(await get(authority,rp),403,404);
+  status(await act(owner,'assign',{assigneeId:authority.id}),200,201);
+  assert.equal((await detail(authority)).reference,intake.reference);
+  status(await get(volunteer,rp),403,404);
+  status(await act(owner,'assign',{assigneeId:volunteer.id}),200,201);
+  assert.equal((await detail(volunteer)).reference,intake.reference);
+  status(await get(authority,rp),403,404);
+  status(await get(volunteer,file),403,404);
   const photosUser=users.photos=await fixtureUser('photos',['viewPhotos']);
   status(await act(owner,'assign',{assigneeId:photosUser.id}),200,201);
   assert.ok(!(await detail(photosUser)).gps);

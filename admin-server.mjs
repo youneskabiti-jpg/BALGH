@@ -103,6 +103,8 @@ async function staffSession(c,raw,opts,{lock=false}={}){
  if(!s||Number(s.expires_at)<=Date.now())return null;
  const staff=await one(c,'SELECT id,username,name,role,status,permissions,areas,categories,organization_id FROM admin_staff WHERE id=$1'+(lock?' FOR UPDATE':' FOR SHARE'),s.staff_id);
  if(staff?.status!=='active')return null;
+ const current=await one(c,'SELECT expires_at FROM admin_sessions WHERE digest=$1 AND staff_id=$2',digestToken(raw),staff.id);
+ if(!current||Number(current.expires_at)<=Date.now())return null;
  const csrf=hash(opts.key,'csrf:'+raw);
  if(!safeEq(s.csrf_digest,digestToken(csrf)))return null;
  await context(c,'actor_id',staff.id);
@@ -279,7 +281,7 @@ async function operate(c,a,id,b){
   need(a.role==='owner'||a.role==='staff'&&assignee.role==='staff'||a.organizationId&&a.organizationId===assignee.organizationId,403,'Assignment must stay within scope');
   const dest={...r,assigned_to:assignee.id,organization_id:assignee.organizationId};
   need(await inScope(c,assignee,dest),403,'Assignee does not cover this area or category');
-  need(await run(c,'UPDATE admin_reports SET assigned_to=$1,organization_id=$2,updated_at=$3 WHERE id=$4',assignee.id,assignee.organizationId,at,id)===1,409,'Assignment was not applied');detail=assignee.id;
+  need((await one(c,'SELECT balgh_admin_assign_report($1,$2,$3) AS changed',id,assignee.id,at))?.changed===1,409,'Assignment was not applied');detail=assignee.id;
  }else{
   const next=b.action==='close'?'closed':b.status;
   need(knownStatus.has(next)&&(b.action==='close'?r.status==='resolved':next!=='closed'),409,'Resolve a report before closing');

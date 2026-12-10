@@ -282,6 +282,7 @@ ALTER TABLE admin_reports FORCE ROW LEVEL SECURITY;
 CREATE POLICY balgh_reports_read ON admin_reports FOR SELECT USING (
   balgh_admin_is_reporter(tracking_digest)
   OR balgh_admin_report_has(area,category,assigned_to,organization_id,'viewReports')
+  OR (current_user<>'balgh_admin_runtime' AND id=nullif(current_setting('balgh.assignment_target',true),''))
 );
 CREATE POLICY balgh_reports_intake ON admin_reports FOR INSERT WITH CHECK (
   balgh_admin_is_intake() AND balgh_admin_is_reporter(tracking_digest)
@@ -351,6 +352,49 @@ END
 $$;
 CREATE TRIGGER admin_report_update_guard BEFORE UPDATE ON admin_reports
   FOR EACH ROW EXECUTE FUNCTION balgh_admin_report_update_check();
+
+-- Narrow handoff: the original staff member is deliberately no longer able
+-- to SELECT the updated row. The definer only changes this specific assignment.
+CREATE FUNCTION balgh_admin_assign_report(p_report text,p_staff text,p_at text) RETURNS integer
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $balgh_assign$
+DECLARE
+ r admin_reports%ROWTYPE;
+ caller admin_staff%ROWTYPE;
+ recipient admin_staff%ROWTYPE;
+ affected integer;
+BEGIN
+ IF session_user<>'balgh_admin_runtime' OR balgh_admin_actor_id() IS NULL THEN
+  RAISE insufficient_privilege USING MESSAGE='Scoped runtime action required';
+ END IF;
+ PERFORM set_config('balgh.assignment_target','',true);
+ SELECT * INTO r FROM admin_reports WHERE id=p_report FOR UPDATE;
+ IF r.id IS NULL OR r.status='closed' OR
+    NOT balgh_admin_report_has(r.area,r.category,r.assigned_to,r.organization_id,'assignReports') THEN
+  RAISE insufficient_privilege USING MESSAGE='Report is not eligible for assignment';
+ END IF;
+ SELECT * INTO caller FROM admin_staff WHERE id=balgh_admin_actor_id() AND status='active';
+ SELECT * INTO recipient FROM admin_staff WHERE id=p_staff AND status='active' FOR SHARE;
+ IF caller.id IS NULL OR recipient.id IS NULL OR recipient.role='owner' OR
+    NOT ('viewReports'=ANY(recipient.permissions) AND r.area=ANY(recipient.areas) AND r.category=ANY(recipient.categories)) OR
+    NOT (caller.role='owner' OR (caller.role='staff' AND recipient.role='staff') OR
+         (caller.organization_id IS NOT NULL AND caller.organization_id=recipient.organization_id)) THEN
+  RAISE insufficient_privilege USING MESSAGE='Recipient is not in the assignment scope';
+ END IF;
+ IF recipient.role IN ('authority','volunteer') AND NOT EXISTS (
+    SELECT 1 FROM admin_organizations o WHERE o.id=recipient.organization_id AND o.type=recipient.role AND o.status='active'
+     AND o.synthetic AND coalesce(length(trim(o.approved_evidence)),0)>0 AND r.area=ANY(o.areas) AND r.category=ANY(o.categories)
+ ) THEN
+  RAISE insufficient_privilege USING MESSAGE='Recipient organization is not eligible';
+ END IF;
+ PERFORM set_config('balgh.assignment_target',r.id,true);
+ UPDATE admin_reports SET assigned_to=recipient.id,organization_id=recipient.organization_id,updated_at=p_at WHERE id=r.id;
+ GET DIAGNOSTICS affected=ROW_COUNT;
+ PERFORM set_config('balgh.assignment_target','',true);
+ RETURN affected;
+END
+$balgh_assign$;
+REVOKE ALL ON FUNCTION balgh_admin_assign_report(text,text,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION balgh_admin_assign_report(text,text,text) TO balgh_admin_runtime;
 
 ALTER TABLE admin_gps ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin_gps FORCE ROW LEVEL SECURITY;
@@ -425,5 +469,5 @@ GRANT SELECT,INSERT ON admin_organizations TO balgh_admin_runtime;
 GRANT SELECT,INSERT,DELETE ON admin_sessions TO balgh_admin_runtime;
 GRANT SELECT,INSERT,UPDATE,DELETE ON admin_attempts TO balgh_admin_runtime;
 GRANT SELECT,INSERT ON admin_reports,admin_gps,admin_photos,admin_messages,admin_events TO balgh_admin_runtime;
-GRANT UPDATE (status,assigned_to,organization_id,updated_at) ON admin_reports TO balgh_admin_runtime;
+GRANT UPDATE (status,updated_at) ON admin_reports TO balgh_admin_runtime;
 COMMIT;
