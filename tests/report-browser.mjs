@@ -33,6 +33,7 @@ try {
  assert.equal(await page.getByText('مثال توضيحي مولّد',{exact:true}).count(),6);
 
 
+ assert.equal(await page.locator('.waste-home [data-open-waste] svg[aria-hidden=true]').count(),1);
  await page.locator('.waste-home [data-open-waste]').click();
  await page.locator('.waste-result').getByRole('heading').waitFor();
  const direct=await page.locator('.waste-result a[href*="google.com/maps"]').getAttribute('href');

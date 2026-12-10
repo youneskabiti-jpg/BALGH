@@ -41,3 +41,5 @@
 .app-toolbar{display:flex;gap:.55rem;flex-wrap:wrap;margin-block:.65rem .3rem}.app-toolbar button{min-height:44px}
 
 .waste-home{display:flex;align-items:center;justify-content:space-between;gap:.7rem;flex-wrap:wrap;margin-block:1rem;background:#e7f3e9}.waste-home p{margin:.25rem 0}.waste-home button{min-height:44px}.tile .inside [data-open-waste]{margin-block-start:.4rem}.waste-result,.waste-fallback{margin-block:1rem}.waste-home strong,.waste-fallback strong{color:#154538}
+
+.waste-shortcut{display:inline-flex;align-items:center;justify-content:center;gap:.4em}.waste-shortcut svg{flex:0 0 auto;pointer-events:none}

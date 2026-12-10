@@ -374,7 +374,7 @@ function officialHandoff(category,area){
 
 const wasteTypes={plastic:['عبوات بلاستيكية فارغة','Empty plastic bottles'],bulky:['أثاث ومخلفات حدائق','Bulky furniture or garden waste'],electronics:['أجهزة أو بطاريات','Electronics or batteries'],mixed:['نفايات أخرى أو مختلطة','Other or mixed waste']};
 function wasteShortcut(kind=''){
- return btn(T('أقرب نقطة نفايات','Nearest waste point'),'data-open-waste="1"',kind);
+ return '<button type="button" class="'+esc(kind)+' waste-shortcut" data-open-waste="1"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 22s7.5-5.1 7.5-12A7.5 7.5 0 1 0 4.5 10c0 6.9 7.5 12 7.5 12Z"/><path d="M9 9h6m-5.25 0 .5 5h3.5l.5-5M11 7.4h2"/></svg><span>'+T('أقرب نقطة نفايات','Nearest waste point')+'</span></button>';
 }
 function wasteDistance(loc,site){
  if(!loc||!Number.isFinite(site.lat)||!Number.isFinite(site.lon))return null;
