@@ -1,0 +1,29 @@
+name: BALGH offline UAE road data
+on:
+  push:
+    branches: [uae-road-data-beta]
+permissions:
+  contents: read
+jobs:
+  roads:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
+      - name: Use a fixed open dataset, not any visitor coordinates
+        run: |
+          curl -fsSL --retry 2 --max-time 180 https://download.geofabrik.de/asia/gcc-states-latest.osm.pbf -o /tmp/balgh-osm.pbf
+          osmium extract -b 51.27,22.60,56.72,26.13 --strategy complete_ways /tmp/balgh-osm.pbf -o /tmp/balgh-uae.osm.pbf
+          osmium tags-filter /tmp/balgh-uae.osm.pbf w/highway=motorway,motorway_link,trunk,trunk_link,primary,primary_link,secondary,secondary_link,tertiary -o /tmp/balgh-roads.osm.pbf
+          osmium export /tmp/balgh-roads.osm.pbf -f geojson -o /tmp/balgh-roads.geojson
+      - name: Compact road layers
+        run: node scripts/build-road-preview.mjs /tmp/balgh-roads.geojson
+      - uses: actions/upload-artifact@v4
+        with:
+          name: balgh-road-preview
+          path: balgh-roads-v1.json.gz
+          retention-days: 3
