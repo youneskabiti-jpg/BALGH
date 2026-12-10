@@ -4,6 +4,7 @@ coast:{name:['تلوث الساحل والقرم','Coastal and mangrove pollutio
 farm:{name:['الري وملوحة التربة','Farm irrigation and salinity'],threat:['الري المفرط وتراكم الأملاح','Over-irrigation and salt accumulation'],solution:['اطلب تحليل ملوحة التربة والمياه لدى مختص، واستخدم جدول ري مناسب للمحصول. قارن قراءات المياه لفترات متساوية.','Request professional soil and water salinity testing, use crop-specific irrigation schedules, and compare water readings for equal periods.'],agency:'adafsa',priority:['متوسطة','Moderate']},
 wildlife:{name:['الحياة البرية والبحرية','Marine and desert wildlife'],threat:['الإصابات واضطراب الموائل','Injury and habitat disturbance'],solution:['حافظ على المسافة ولا تحاول لمس الحيوان أو نقله. أبلغ الجهة المختصة؛ لا تنشر إحداثيات الأنواع الحساسة.','Keep your distance and do not touch or move the animal. Notify specialists; do not publish sensitive species coordinates.'],agency:'ead',priority:['مرتفعة','High']},
 camp:{name:['نظافة الشواطئ والمخيمات','Clean beaches and campsites'],threat:['البلاستيك ومخلفات التخييم','Plastic and camping litter'],solution:['اجمع المخلفات العادية فقط إذا كان المكان آمنًا، وفرزها وفق تعليمات الجهة المعتمدة. أبلغ عن المواد الخطرة.','Collect only ordinary litter if safe; sort according to approved guidance. Report hazardous waste.'],agency:'tadweer',priority:['متوسطة','Moderate']},
+roads:{name:['نظافة الطرق والأماكن العامة','Road and Public Space Cleanliness'],threat:['النفايات على جوانب الطرق والأرصفة وفي الحدائق والساحات','Litter along roads and sidewalks, in parks and public squares'],solution:['وثّق من مكان آمن ولا تتوقف على الطريق أو تدخل مسار السيارات. بلّغ البلدية عن المخلفات، ولا تلمس مواد مجهولة أو خطرة.','Document from a safe spot. Do not stop in the road or enter traffic. Contact the municipality about litter and do not touch unknown or hazardous material.'],agency:'tamm',priority:['متوسطة','Moderate']},
 supply:{name:['استمرارية المياه','Water supply resilience'],threat:['انقطاع الإمدادات ومخاطر التخزين','Supply disruptions and storage risks'],solution:['تواصل مع مزود المياه لتأكيد الانقطاع وخيارات الإمداد المعتمدة. استخدم مياهًا صالحة للشرب من مورد مرخص، ولا تستخدم مصادر غير مختبرة.','Confirm outage and approved supply options with the water provider. Use potable water from a licensed supplier; avoid untested sources.'],agency:'taqa',priority:['مرتفعة','High']}};
 'use strict';
 let lang='ar';
@@ -17,7 +18,7 @@ const num=n=>new Intl.NumberFormat(lang==='ar'?'ar-AE':'en-AE',{maximumFractionD
 const areas=[['Liwa','ليوا'],['Madinat Zayed','مدينة زايد'],['Mirfa','المرفأ'],['Ghayathi','غياثي'],['Ruwais','الرويس'],['Sila','السلع'],['Delma','دلما'],['Other','أخرى']];
 const areaName=v=>lang==='ar'?areas.find(([id])=>id===({'Zayed City':'Madinat Zayed','Al Mirfa':'Mirfa','Al Sila':'Sila'}[v]||v))?.[1]||v:v;
 const pageNames={home:['الرئيسية','Home'],report:['بلاغ جديد','Report'],track:['بلاغاتي','My reports'],near:['الجهات والحلول','Find help'],ideas:['المبادرات','Initiatives'],farm:['حاسبة المياه','Water calculator'],field:['قياس ميداني','Field check'],impact:['الأثر','Impact'],review:['المراجعة','Review']};
-const audiences={all:{n:['الجميع','Everyone'],cats:['water','coast','farm','wildlife','camp','supply']},resident:{n:['أنا مقيم','I live here'],cats:['water','camp','supply']},visitor:{n:['أنا زائر','I am visiting'],cats:['camp','coast','wildlife']},farmer:{n:['أنا مزارع','I work on a farm'],cats:['farm','water','supply']}};
+const audiences={all:{n:['الجميع','Everyone'],cats:['water','coast','farm','wildlife','camp','roads','supply']},resident:{n:['أنا مقيم','I live here'],cats:['water','camp','roads','supply']},visitor:{n:['أنا زائر','I am visiting'],cats:['camp','roads','coast','wildlife']},farmer:{n:['أنا مزارع','I work on a farm'],cats:['farm','water','supply']}};
 const btn=(title,attrs='',kind='')=>'<button type="button" class="'+kind+'" '+attrs+'>'+esc(title)+'</button>';
 const checked=v=>v?' checked':'';
 const chosen=(value,other)=>value===other?' selected':'';
@@ -55,7 +56,7 @@ async function load(p){
   }else if(p==='ideas'){const r=await api('/api/community');set(v=>community=v,r.ideas||[]);}
   else if(p==='impact'){const [r,s]=await Promise.all([api('/api/metrics'),api('/api/session')]);set(v=>metrics=v,r||{});set(v=>session=v,s||{});}
   else if(p==='near'&&!directory.length){
-    const r=await api('/directory.json');set(v=>{directory=Array.isArray(v)?v:v.entries||[];directoryChecked=v.verifiedOn||'';dirStatus='';},r);
+    const r=await api('/directory.json?v=public-spaces1');set(v=>{directory=Array.isArray(v)?v:v.entries||[];directoryChecked=v.verifiedOn||'';dirStatus='';},r);
   }
   if(version===loadCount&&page===p&&['review','ideas','impact','near'].includes(p))render();
  }catch(e){if(version!==loadCount)return;if(p==='near'){dirStatus=T('تعذّر تحميل الدليل المعتمد. استخدم TAMM كبديل.','Verified directory unavailable. Use TAMM as a fallback.');render();}else toast(errText(e,'تعذّر تحميل البيانات.','Could not load data.'),true);}
@@ -74,6 +75,7 @@ const photoExamples={
 };
 function categoryPhoto(key){
  if(key==='coast')return '<div class="tile-photo photo-real"><img src="/mangroves.webp" alt="'+esc(T('قرم جبل الظنة','Mangroves in Jebel Dhanna'))+'" width="800" height="400" loading="lazy"><span>'+T('صورة من جبل الظنة','Photograph from Jebel Dhanna')+'</span></div>';
+ if(key==='roads')return '<div class="tile-photo photo-real"><img src="/road-public-litter.png" alt="'+esc(T('مخلفات على رصيف بجانب طريق','Litter on a sidewalk by a road'))+'" width="1536" height="1024" loading="lazy"><span>'+T('مثال توضيحي مولّد','AI-generated illustration')+'</span></div>';
  return '<div class="tile-photo photo-'+key+'"><img class="photo-sheet" src="/issue-examples.png" alt="'+esc(tr(photoExamples[key]))+'" width="1536" height="1024" loading="lazy"><span>'+T('مثال توضيحي مولّد','AI-generated illustration')+'</span></div>';
 }
 function home(){
@@ -203,7 +205,7 @@ function handoffId(category,area){
  if(['coast','wildlife'].includes(category))return 'ead';
  if(['water','supply'].includes(category))return 'taqa';
  if(category==='farm')return 'adafsa';
- return category==='camp'&&dhafra?'drm':null;
+ return ['camp','roads'].includes(category)&&dhafra?'drm':null;
 }
 function officialHandoff(category,area){
  if(!area)return '';

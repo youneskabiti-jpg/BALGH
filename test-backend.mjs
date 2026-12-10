@@ -154,3 +154,15 @@ test('owner can confirm deletion of their own demo report, including resolved re
  assert.equal(after.some(r=>r.id===untouched),true);
  assert.equal(after.some(r=>r.id===idea),true);
 });
+
+test('road and public-space litter is independent of campsite litter',async t=>{
+ const base=await running(t), own=client(base);
+ const fixture={kind:'report',area:'Liwa',description:'Synthetic illustration',photoConsent:true,before:png};
+ await own('/api/records','POST',{...fixture,category:'roads',title:'Roadside litter'},201);
+ await own('/api/records','POST',{...fixture,category:'camp',title:'Campsite litter'},201);
+ const reports=await own('/api/records');
+ assert.equal(reports.find(r=>r.payload.title==='Roadside litter').payload.category,'roads');
+ const stats=await own('/api/metrics');
+ assert.equal(stats.categories.find(r=>r.category==='roads').reports,1);
+ assert.equal(stats.categories.find(r=>r.category==='camp').reports,1);
+});

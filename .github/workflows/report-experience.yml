@@ -1,7 +1,7 @@
-name: BALGH photo cards verification
+name: BALGH public spaces verification
 on:
   push:
-    branches: [photo-cards-beta]
+    branches: [road-cleanliness-beta]
   workflow_dispatch:
 permissions:
   contents: read

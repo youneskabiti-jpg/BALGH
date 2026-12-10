@@ -75,7 +75,8 @@
       "categories": [
         "camp",
         "coast",
-        "water"
+        "water",
+        "roads"
       ]
     },
     {
@@ -100,7 +101,8 @@
       "lon": null,
       "categories": [
         "camp",
-        "coast"
+        "coast",
+        "roads"
       ]
     },
     {
@@ -125,7 +127,8 @@
       "lon": null,
       "categories": [
         "camp",
-        "coast"
+        "coast",
+        "roads"
       ]
     },
     {
@@ -176,7 +179,8 @@
         "water",
         "camp",
         "farm",
-        "coast"
+        "coast",
+        "roads"
       ]
     },
     {
@@ -203,7 +207,8 @@
         "water",
         "camp",
         "farm",
-        "coast"
+        "coast",
+        "roads"
       ]
     },
     {
@@ -230,7 +235,8 @@
         "water",
         "camp",
         "farm",
-        "coast"
+        "coast",
+        "roads"
       ]
     }
   ]

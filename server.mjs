@@ -7,7 +7,7 @@ import {openStore} from './lib/database.mjs';
 import {cleanPhoto} from './lib/photo.mjs';
 
 const root=dirname(fileURLToPath(import.meta.url));
-const categories=['water','coast','farm','wildlife','camp','supply'];
+const categories=['water','coast','farm','wildlife','camp','roads','supply'];
 const caseStates=new Set(['open','in_review','resolved','rejected']);
 const kinds=new Set(['report','idea','water']);
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png','.webp':'image/webp','.jpg':'image/jpeg'};
