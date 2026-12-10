@@ -24,13 +24,15 @@ try{
  await page.goto(origin+'/track');
  await page.locator('#intake input[name=title]').fill('Fictional Liwa cleanup');
  await page.locator('#area').selectOption('liwa');await page.locator('#category').selectOption('roads');
- await page.locator('#intake input[type=checkbox]').check();
+ await page.locator('#intake input[name=demo]').check();
  await page.locator('#intake button[type=submit]').click();
  const receipt=page.locator('#receipt bdi');await receipt.nth(1).waitFor();
  const ref=await receipt.nth(0).textContent(),code=await receipt.nth(1).textContent();
  assert.match(ref,/^BALGH-/);assert.equal(code.length,43);
+ await page.locator('#mine').getByText('Fictional Liwa cleanup',{exact:true}).waitFor();
  // Independent browser, no session, tracking works with a private receipt.
  const guest=await browser.newContext();const track=await guest.newPage();await track.goto(origin+'/track');
+ await track.locator('#mine').getByText(/لا توجد بلاغات محفوظة/).waitFor();assert.equal(await track.locator('#mine').getByText('Fictional Liwa cleanup',{exact:true}).count(),0);
  await track.locator('[name=reference]').fill(ref);await track.locator('[name=code]').fill(code);
  await track.locator('#tracking button[type=submit]').click();await track.locator('#case').getByText('Fictional Liwa cleanup').waitFor();
  await track.locator('[name=code]').fill('X'.repeat(43));await track.locator('#tracking button[type=submit]').click();await track.locator('#case .error').waitFor();
@@ -74,6 +76,12 @@ try{
  await track.locator('#case').getByText('Synthetic browser reply only',{exact:true}).waitFor();
  await page.locator('#logout').click();
  await page.getByRole('heading',{name:'Staff sign-in',exact:true}).waitFor();
+ await page.goto(origin+'/track');
+ await page.locator('#mine').getByText('Synthetic browser reply only',{exact:true}).waitFor();
+ await page.reload();await page.locator('#mine').getByText('Synthetic browser reply only',{exact:true}).waitFor();
+ await page.locator('#forget-mine').click();
+ await page.locator('#mine').getByText(/لا توجد بلاغات محفوظة/).waitFor();
+ await page.reload();await page.locator('#mine').getByText(/لا توجد بلاغات محفوظة/).waitFor();
  assert.deepEqual(errors,[]);assert.deepEqual(outgoing,[]);
  console.log('Chromium: mobile and desktop, Arabic/English layout, guest intake and receipt, staff email + TOTP login, scoped report and reporter reply, and sign-out passed.');
 }finally{await browser.close();await app.close();await fixture.end();}

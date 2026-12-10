@@ -104,7 +104,15 @@ test('isolated HTTP authorization, public tracking and administrative audit',{sk
   const fixture={demo:true,title:'Synthetic HTTP evidence fixture',description:'Safely invented for CI only',
    area:'liwa',category:'roads',gps:{lat,lon},locationConsent:true,image:photo,photoConsent:true};
   status(await post({},'/api/intake',fixture,{originHeader:'https://different.invalid'}),403);
-  const intake=status(await post({},'/api/intake',fixture),201);
+  const intakeResponse=await post({},'/api/intake',fixture);
+  const intake=status(intakeResponse,201);
+  const browserCookie=intakeResponse.headers.getSetCookie().find(x=>x.startsWith('balgh_reporter_test='));
+  assert.match(browserCookie??'',/HttpOnly; SameSite=Strict; Max-Age=2592000/);
+  const rememberedClient={cookie:browserCookie.split(';',1)[0]};
+  const ownBrowser=status(await get(rememberedClient,'/api/my-reports'),200).reports;
+  assert.deepEqual(ownBrowser.map(x=>x.reference),[intake.reference]);
+  assert.deepEqual(status(await get({},'/api/my-reports'),200).reports,[]);
+  assert.equal(JSON.stringify(ownBrowser).includes(intake.trackingCode),false);
   assert.ok(intake.reference);
   assert.match(intake.trackingCode,/^[A-Za-z0-9_-]{43}$/);
   const tracking={reference:intake.reference,code:intake.trackingCode};

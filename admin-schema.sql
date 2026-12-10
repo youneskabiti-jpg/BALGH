@@ -103,6 +103,9 @@ CREATE TABLE admin_reports (
   id text PRIMARY KEY,
   reference text NOT NULL UNIQUE CHECK (length(reference) BETWEEN 6 AND 80),
   tracking_digest text NOT NULL UNIQUE CHECK (tracking_digest ~ '^[0-9a-f]{64}$'),
+  browser_digest text CHECK (browser_digest IS NULL OR browser_digest ~ '^[0-9a-f]{64}$'),
+  browser_expires_at bigint,
+  CHECK ((browser_digest IS NULL) = (browser_expires_at IS NULL)),
   title text NOT NULL CHECK (length(trim(title)) BETWEEN 1 AND 120),
   description text NOT NULL DEFAULT '' CHECK (length(description)<=1500),
   area text NOT NULL CHECK (length(trim(area)) BETWEEN 1 AND 100),
@@ -113,6 +116,7 @@ CREATE TABLE admin_reports (
   created_at text NOT NULL,
   updated_at text NOT NULL
 );
+CREATE INDEX admin_reports_browser_idx ON admin_reports(browser_digest,browser_expires_at) WHERE browser_digest IS NOT NULL;
 CREATE INDEX admin_reports_assignee_idx ON admin_reports(assigned_to,area,category);
 CREATE INDEX admin_reports_organization_idx ON admin_reports(organization_id,area,category);
 CREATE TABLE admin_gps (
@@ -159,6 +163,13 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
   SELECT balgh_admin_actor_id() IS NULL
     AND digest=coalesce(nullif(current_setting('balgh.tracking_digest',true),''),'')
 $$;
+CREATE FUNCTION balgh_admin_report_receipt(code_digest text,browser_digest text,browser_expires bigint) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $receipt$
+  SELECT balgh_admin_is_reporter(code_digest)
+    OR (balgh_admin_actor_id() IS NULL AND browser_digest IS NOT NULL
+      AND browser_digest=nullif(current_setting('balgh.browser_digest',true),'')
+      AND browser_expires>extract(epoch FROM transaction_timestamp())*1000)
+$receipt$;
 CREATE FUNCTION balgh_admin_is_intake() RETURNS boolean
 LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
   SELECT balgh_admin_actor_id() IS NULL AND current_setting('balgh.intake',true)='on'
@@ -319,13 +330,16 @@ CREATE POLICY balgh_org_stage_create ON admin_organizations FOR INSERT WITH CHEC
 ALTER TABLE admin_reports ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin_reports FORCE ROW LEVEL SECURITY;
 CREATE POLICY balgh_reports_read ON admin_reports FOR SELECT USING (
-  balgh_admin_is_reporter(tracking_digest)
+  balgh_admin_report_receipt(tracking_digest,browser_digest,browser_expires_at)
   OR balgh_admin_report_has(area,category,assigned_to,organization_id,'viewReports')
   OR (current_user<>'balgh_admin_runtime' AND id=nullif(current_setting('balgh.assignment_target',true),''))
 );
 CREATE POLICY balgh_reports_intake ON admin_reports FOR INSERT WITH CHECK (
   balgh_admin_is_intake() AND balgh_admin_is_reporter(tracking_digest)
   AND status='open' AND assigned_to IS NULL AND organization_id IS NULL
+  AND (browser_digest IS NULL OR (browser_digest=nullif(current_setting('balgh.browser_digest',true),'')
+    AND browser_expires_at BETWEEN extract(epoch FROM transaction_timestamp())*1000
+      AND extract(epoch FROM transaction_timestamp()+interval '31 days')*1000))
 );
 -- UPDATE access starts in the prior scoped view; the trigger authorizes each changed field
 -- against the prior row. WITH CHECK permits only the new owner/assignee to see a handed-off row.
@@ -336,9 +350,9 @@ CREATE POLICY balgh_reports_mutation ON admin_reports FOR UPDATE USING (
 CREATE FUNCTION balgh_admin_report_update_check() RETURNS trigger
 LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$
 BEGIN
-  IF (NEW.id,NEW.reference,NEW.tracking_digest,NEW.title,NEW.description,NEW.area,NEW.category,NEW.created_at)
+  IF (NEW.id,NEW.reference,NEW.tracking_digest,NEW.browser_digest,NEW.browser_expires_at,NEW.title,NEW.description,NEW.area,NEW.category,NEW.created_at)
       IS DISTINCT FROM
-     (OLD.id,OLD.reference,OLD.tracking_digest,OLD.title,OLD.description,OLD.area,OLD.category,OLD.created_at) THEN
+     (OLD.id,OLD.reference,OLD.tracking_digest,OLD.browser_digest,OLD.browser_expires_at,OLD.title,OLD.description,OLD.area,OLD.category,OLD.created_at) THEN
     RAISE insufficient_privilege USING MESSAGE='Report intake fields cannot be changed by administration';
   END IF;
   IF OLD.status='closed' AND NEW IS DISTINCT FROM OLD THEN
@@ -450,7 +464,7 @@ ALTER TABLE admin_photos ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin_photos FORCE ROW LEVEL SECURITY;
 CREATE POLICY balgh_photos_read ON admin_photos FOR SELECT USING (
   EXISTS (SELECT 1 FROM admin_reports r WHERE r.id=report_id AND (
-    (kind='after' AND shared AND balgh_admin_is_reporter(r.tracking_digest))
+    (kind='after' AND shared AND balgh_admin_report_receipt(r.tracking_digest,r.browser_digest,r.browser_expires_at))
     OR balgh_admin_report_has(r.area,r.category,r.assigned_to,r.organization_id,'viewPhotos')
   ))
 );
@@ -465,7 +479,7 @@ ALTER TABLE admin_messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin_messages FORCE ROW LEVEL SECURITY;
 CREATE POLICY balgh_messages_read ON admin_messages FOR SELECT USING (
   EXISTS (SELECT 1 FROM admin_reports r WHERE r.id=report_id AND (
-    (kind='reply' AND (balgh_admin_is_reporter(r.tracking_digest)
+    (kind='reply' AND (balgh_admin_report_receipt(r.tracking_digest,r.browser_digest,r.browser_expires_at)
       OR balgh_admin_report_has(r.area,r.category,r.assigned_to,r.organization_id,'viewReports')))
     OR (kind='internal' AND balgh_admin_report_has(r.area,r.category,r.assigned_to,r.organization_id,'addInternalComments'))
   ))
