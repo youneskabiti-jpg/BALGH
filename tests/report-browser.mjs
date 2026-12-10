@@ -38,6 +38,7 @@ try {
  assert.equal(await page.locator('.waste-home [data-open-waste] svg[aria-hidden=true]').count(),1);
 
  await page.locator('.waste-home [data-open-waste]').click();
+ await page.locator('[data-road-map=waste] .road-line').first().waitFor();
  assert.equal(await page.locator('.waste-result').count(),0);
  await page.getByText(/حدّد موقعك أو اكتب منطقتك/).waitFor();
  assert.equal(await page.locator('#wasteAreaInput').evaluate(el=>el.required),false);
@@ -84,7 +85,8 @@ try {
  await page.locator('.waste-home [data-waste-report]').click();
  const point=page.locator('#sharePointForm');await point.waitFor();
  assert.equal(await point.locator('.share-point-map svg').count(),1);
- assert.equal(await point.locator('.share-point-map a').count(),0);
+ await point.locator('.share-point-map .road-line').first().waitFor();
+ assert.equal(await point.locator('.share-point-map a:not(.map-credit)').count(),0);
  assert.ok(await point.locator('button[type=submit]').isDisabled());
  assert.equal(await point.locator('[name=pointAddress]').evaluate(el=>el.required),false);
  assert.equal(await point.locator('[name=pointNote]').evaluate(el=>el.required),false);
@@ -95,7 +97,15 @@ try {
  page.once('dialog',d=>d.accept());
  await point.locator('[data-point-gps]').click();
  await point.locator('.share-point-map[data-coverage=uae] .gps-preview-dot').waitFor();
- assert.equal(await point.locator('.share-point-map a').count(),0);
+ const vb=await point.locator('.share-point-map svg').getAttribute('viewBox');
+ await point.locator('[data-road-zoom=in]').click();
+ assert.notEqual(await point.locator('.share-point-map svg').getAttribute('viewBox'),vb);
+ const zoomed=await point.locator('.share-point-map svg').getAttribute('viewBox');
+ await point.locator('[data-map-canvas]').focus();
+ await page.keyboard.press('ArrowRight');
+ assert.notEqual(await point.locator('.share-point-map svg').getAttribute('viewBox'),zoomed);
+ await point.locator('.share-point-map .road-line').first().waitFor();
+ assert.equal(await point.locator('.share-point-map a:not(.map-credit)').count(),0);
  const savingPoint=page.waitForResponse(r=>r.request().method()==='POST'&&r.url()===home+'/api/records');
  await point.locator('button[type=submit]').click();
  const savedPoint=await savingPoint;
@@ -172,6 +182,7 @@ try {
  const nav=p=>page.locator('#nav [data-go="'+p+'"]').click();
  await nav('report');
  const form=page.locator('#reportForm');
+ await page.locator('[data-road-map=report] .road-line').first().waitFor();
  assert.match(await form.locator('#report-demo-note').innerText(),/does not send the report to an authority/);
  await form.locator('#cat').selectOption('other');
  await page.waitForFunction(()=>document.activeElement?.id==='reportManualType');
@@ -221,6 +232,7 @@ try {
  await report.waitFor();
  assert.match(await report.innerText(),/Diera/);
  await report.locator('[data-report-handoff]').click();
+ await page.locator('[data-road-map=near] .road-line').first().waitFor();
  await page.getByRole('heading',{name:'Dubai Electricity and Water Authority'}).waitFor();
  assert.equal(await page.getByRole('link',{name:'Call: 991'}).getAttribute('href'),'tel:991');
  assert.equal(await page.locator('.local-map').count(),0);

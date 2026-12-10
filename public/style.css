@@ -53,3 +53,18 @@
 .measurement-example{display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap;padding:.8rem;margin-block:.2rem 1rem;background:#e8f2ea;border:1px solid #cadecb;border-radius:12px}.measurement-example strong{font-weight:650}.measurement-example button{min-height:44px}
 
 .install-guide{background:#eaf4ea;border-color:#b7d4c2;margin-block:.6rem 1rem}.install-guide h2{margin-block:.1rem .45rem}.install-guide ol{padding-inline-start:1.45rem}.install-guide li{margin-block:.45rem}
+
+.road-map{margin-block:1rem}
+.road-map-frame{position:relative;max-width:100%;overflow:hidden;border-radius:15px;border:1px solid #93b5ac;background:#d9edf2}
+.road-map-frame svg{display:block;width:100%;max-width:none;height:auto;aspect-ratio:31/18;border:0;border-radius:0}
+.road-line,.gps-preview-dot{vector-effect:non-scaling-stroke}
+.gps-preview-dot{fill:#1b70de;stroke:#fff;stroke-width:2.4}
+.gps-map-accuracy{fill:#2379e4;opacity:.18}
+.road-city-name,.road-map-name{fill:#223f37;paint-order:stroke;stroke:#f6f9ee;stroke-linejoin:round;font-weight:700}
+.road-city-name{stroke-width:.6px;vector-effect:non-scaling-stroke}
+.road-map-name{stroke-width:.65px;font-weight:600}
+.road-map-controls{position:absolute;inset-block-end:.45rem;inset-inline-end:.45rem;display:flex;gap:.3rem;flex-wrap:wrap;justify-content:flex-end}
+.road-map-controls button{min-height:44px;min-width:44px;padding:.24rem .6rem;background:#fff;box-shadow:0 2px 9px #17352d35}
+.road-map-note{margin-block:.35rem;color:#315248}.map-credit{text-decoration:underline;font-weight:600}
+
+.road-map-frame [data-map-canvas]{touch-action:none;cursor:grab}.road-map-frame [data-map-canvas]:active{cursor:grabbing}

@@ -1,7 +1,7 @@
-name: BALGH optional reports verification
+name: BALGH private UAE road maps verification
 on:
   push:
-    branches: [quick-optional-beta]
+    branches: [uae-roadmap-beta]
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,6 +14,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - run: echo "bb6f356c31881955602929f2f9033d2053d63b382baf7c795702fd3adc4942cf  public/balgh-roads-v1.json.gz" | sha256sum -c -
       - run: npm ci --ignore-scripts
       - run: npm test
       - run: node tests/field-share.mjs && node tests/report-controls.mjs && node tests/report-experience.mjs

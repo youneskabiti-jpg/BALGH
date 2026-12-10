@@ -35,5 +35,6 @@ try{
  page.once('dialog',d=>d.accept());
  await point.locator('[data-point-gps]').click();
  await point.locator('.share-point-map[data-coverage=uae] .gps-preview-dot').waitFor();
+ await point.locator('.share-point-map .road-line').first().waitFor();
  console.log('Mobile WebKit: simulated GPS retry, verified site suggestions, mixed waste fallback, and consented private map preview passed');
 }finally{await browser?.close();await app?.close();await rm(dir,{recursive:true,force:true});}
