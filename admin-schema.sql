@@ -159,6 +159,15 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
     AND status='active' AND role='owner' AND 'managePermissions'=ANY(permissions))
 $$;
 
+
+ALTER TABLE admin_organizations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE admin_organizations FORCE ROW LEVEL SECURITY;
+CREATE POLICY balgh_org_stage_read ON admin_organizations FOR SELECT USING (synthetic);
+CREATE POLICY balgh_org_stage_create ON admin_organizations FOR INSERT WITH CHECK (
+  balgh_admin_is_auditor() AND synthetic AND status='active'
+  AND coalesce(length(trim(approved_evidence)),0)>0
+);
+
 ALTER TABLE admin_reports ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin_reports FORCE ROW LEVEL SECURITY;
 CREATE POLICY balgh_reports_read ON admin_reports FOR SELECT USING (
@@ -185,6 +194,10 @@ BEGIN
   END IF;
   IF OLD.status='closed' AND NEW IS DISTINCT FROM OLD THEN
     RAISE insufficient_privilege USING MESSAGE='Closed reports are read-only';
+  END IF;
+
+  IF NEW.status='closed' AND OLD.status<>'resolved' THEN
+    RAISE insufficient_privilege USING MESSAGE='Only resolved reports can be closed';
   END IF;
   IF NEW.status IS DISTINCT FROM OLD.status AND NOT balgh_admin_report_has(OLD.area,OLD.category,OLD.assigned_to,OLD.organization_id,
       CASE WHEN NEW.status='closed' THEN 'closeReports' ELSE 'changeReportStatus' END) THEN
@@ -282,7 +295,7 @@ REVOKE ALL ON admin_staff,admin_organizations,admin_invites,admin_sessions,admin
   admin_reports,admin_gps,admin_photos,admin_messages,admin_events FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO balgh_admin_runtime;
 GRANT SELECT,INSERT,UPDATE ON admin_staff,admin_invites TO balgh_admin_runtime;
-GRANT SELECT ON admin_organizations TO balgh_admin_runtime;
+GRANT SELECT,INSERT ON admin_organizations TO balgh_admin_runtime;
 GRANT SELECT,INSERT,DELETE ON admin_sessions TO balgh_admin_runtime;
 GRANT SELECT,INSERT,UPDATE,DELETE ON admin_attempts TO balgh_admin_runtime;
 GRANT SELECT,INSERT ON admin_reports,admin_gps,admin_photos,admin_messages,admin_events TO balgh_admin_runtime;
