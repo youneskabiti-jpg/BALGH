@@ -32,6 +32,29 @@ try {
  assert.equal(await page.locator('.tile-photo.photo-real img[src="/mangroves.webp"]').count(),1);
  assert.equal(await page.getByText('مثال توضيحي مولّد',{exact:true}).count(),6);
 
+
+ await page.locator('.waste-home [data-open-waste]').click();
+ await page.locator('.waste-result').getByRole('heading').waitFor();
+ const direct=await page.locator('.waste-result a[href*="google.com/maps"]').getAttribute('href');
+ assert.ok(direct.includes('destination=')&&!direct.includes('origin='));
+ await page.locator('[data-waste-gps]').click();
+ await page.waitForFunction(()=>document.activeElement?.id==='wasteAreaInput');
+ await page.locator('#wasteAreaInput').fill('Madinat Zayed');
+ await page.locator('#wasteAreaForm button[type=submit]').click();
+ assert.equal(await page.locator('.waste-result').count(),1);
+ await page.locator('#wasteType').selectOption('bulky');
+ assert.equal(await page.locator('.waste-result').count(),0);
+ await page.locator('.waste-fallback a[href*="tamm"]').waitFor();
+ await page.locator('#wasteType').selectOption('plastic');
+ await page.evaluate(()=>Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition:ok=>ok({coords:{latitude:23.66,longitude:53.71}})}}));
+ await page.locator('[data-waste-gps]').click();
+ await page.locator('.waste-result h2').waitFor();
+ assert.match(await page.locator('.waste-result').innerText(),/الأقرب في دليلنا/);
+ await page.evaluate(()=>Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition:(_ok,fail)=>fail({code:1})}}));
+ await page.locator('[data-app-back]').click();
+ await page.locator('[data-issue-tile=roads] [data-open-waste]').click();
+ await page.locator('#wasteType').waitFor();
+ await page.locator('[data-app-back]').click();
  const tiles=page.locator('[data-issue-tile]');
  const first=()=>tiles.first().getAttribute('data-issue-tile');
  assert.equal(await first(),'water');

@@ -1,7 +1,7 @@
-name: BALGH homepage attribution verification
+name: BALGH waste finder verification
 on:
   push:
-    branches: [hero-copy-beta]
+    branches: [waste-point-beta]
   workflow_dispatch:
 permissions:
   contents: read

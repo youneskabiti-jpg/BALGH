@@ -87,8 +87,8 @@
         "ar": "محطة حافلات مدينة زايد · عبوات بلاستيكية"
       },
       "note": {
-        "en": "Abu Dhabi Mobility announced a reverse-vending unit for empty plastic bottles at the main bus station. Call 800850 to confirm operation and accepted items before travelling.",
-        "ar": "أعلنت أبوظبي للتنقل تركيب آلة لاستقبال العبوات البلاستيكية الفارغة في محطة الحافلات الرئيسية. اتصل بـ800850 للتأكد من التشغيل والمواد المقبولة قبل الذهاب."
+        "en": "Abu Dhabi Mobility announced a reverse-vending unit for empty plastic bottles at the main bus station. Call 800850 to confirm operation and accepted items before travelling. Distance uses the approximate bus station position.",
+        "ar": "أعلنت أبوظبي للتنقل تركيب آلة لاستقبال العبوات البلاستيكية الفارغة في محطة الحافلات الرئيسية. اتصل بـ800850 للتأكد من التشغيل والمواد المقبولة قبل الذهاب. المسافة تُحسب إلى الموقع التقريبي للمحطة."
       },
       "area": {
         "en": "Madinat Zayed",
@@ -97,13 +97,17 @@
       "phone": "800850",
       "url": "https://admobility.gov.ae/en/news/abu-dhabi-mobility-installs-two-new-recycling-units-in-al-ain-and-al-dhafra",
       "directions": "https://www.google.com/maps/dir/?api=1&destination=Madinat%20Zayed%20Bus%20Station%2C%20Al%20Dhafra%2C%20Abu%20Dhabi%2C%20UAE",
-      "lat": null,
-      "lon": null,
+      "lat": 23.65086,
+      "lon": 53.70667,
       "categories": [
         "camp",
         "coast",
         "roads"
-      ]
+      ],
+      "acceptsWaste": [
+        "plastic"
+      ],
+      "coordinateSource": "https://www.openstreetmap.org/node/4603968290"
     },
     {
       "id": "license",
