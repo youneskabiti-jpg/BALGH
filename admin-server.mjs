@@ -19,6 +19,12 @@ const small=(v,max=100)=>typeof v==='string'?v.trim().slice(0,max):'';
 const safeEq=(a,b)=>typeof a==='string'&&typeof b==='string'&&Buffer.byteLength(a)===Buffer.byteLength(b)&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
 const hash=(key,val)=>createHmac('sha256',key).update(val).digest('base64url');
 const iso=()=>new Date().toISOString();
+const recurrenceDelay=7*86400000;
+const recurrenceAt=r=>{
+ if(r.status!=='closed')return null;
+ const closed=Date.parse(r.updated_at);
+ return Number.isFinite(closed)&&closed>0&&closed<=Date.now()?new Date(closed+recurrenceDelay).toISOString():null;
+};
 const tokenOk=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{43}$/.test(v)&&Buffer.from(v,'base64url').toString('base64url')===v;
 const username=v=>{const n=small(v,80).toLowerCase();need(/^[a-z0-9][a-z0-9_.-]{2,69}$/.test(n),400,'Invalid username');return n;};
 const emailAddress=(v)=>{
@@ -38,7 +44,7 @@ async function queueInvite(c,opts,to,url,purpose='invite'){
  const packet=Buffer.concat([iv,cipher.getAuthTag(),content]).toString('base64url');
  await run(c,'INSERT INTO admin_delivery_outbox(id,kind,to_address,payload,created_at,purpose) VALUES($1,$2,$3,$4,$5,$6)',id,kind,to,packet,Date.now(),purpose==='owner_email_verification'?'owner_email_verification':'staff_invite');
 }
-const reportsPermission=Object.freeze({reply:'replyToReporter',comment:'addInternalComments',afterPhoto:'uploadAfterPhotos',assign:'assignReports',status:'changeReportStatus',close:'closeReports'});
+const reportsPermission=Object.freeze({reply:'replyToReporter',comment:'addInternalComments',afterPhoto:'uploadAfterPhotos',assign:'assignReports',status:'changeReportStatus',close:'closeReports',recur:'changeReportStatus'});
 const htmlFiles=Object.freeze({'/owner-setup':'owner-setup.html','/owner-setup.js':'owner-setup.js','/guest-evidence.js':'guest-evidence.js','/balgh-roads-v1.json.gz':'balgh-roads-v1.json.gz','/preview':'admin-preview.html','/admin-preview.js':'admin-preview.js','/admin-preview.css':'admin-preview.css','/icon.svg':'icon.svg','/':'portal-entry.html','/admin':'admin.html','/admin/':'admin.html','/admin.html':'admin.html','/admin.css':'admin.css','/admin.js':'admin.js','/track':'portal-entry.html','/track/':'portal-entry.html','/portal-entry.css':'portal-entry.css','/portal-entry.js':'portal-entry.js'});
 const mime={'svg':'image/svg+xml','gz':'application/octet-stream','html':'text/html; charset=utf-8','js':'text/javascript; charset=utf-8','css':'text/css; charset=utf-8'};
 function settings(env){
@@ -291,7 +297,7 @@ async function reportDetail(c,a,id){
  const messages=await rows(c,'SELECT kind,body AS text,at FROM admin_messages WHERE report_id=$1 ORDER BY at LIMIT 160',id);
  await event(c,a.id,'report_view',r);
  if(gps)await event(c,a.id,'exact_gps_view',r);
- return reply(200,{report:{...reportView(r),description:r.description,gps,
+ return reply(200,{report:{...reportView(r),description:r.description,gps,followupAt:recurrenceAt(r),canRecordRecurrence:r.status==='closed'&&await inScope(c,a,r,'changeReportStatus')&&await inScope(c,a,r,'addInternalComments'),
   photos:p.map(e=>({...e,url:'/api/admin/reports/'+id+'/photos/'+e.id})),
   replies:messages.filter(x=>x.kind==='reply').map(({text,at})=>({text,at})),
   internalNotes:messages.filter(x=>x.kind==='internal').map(({text,at})=>({text,at})),
@@ -305,8 +311,17 @@ async function operate(c,a,id,b){
  await one(c,'SELECT pg_advisory_xact_lock(hashtext($1))','balgh-admin-report:'+id);
  const r=await one(c,'SELECT * FROM admin_reports WHERE id=$1',id);
  need(r&&await inScope(c,a,r,p),404,'Report not found');
- need(r.status!=='closed',409,'Report is closed');
  const at=iso();let detail=null;
+ if(b.action==='recur'){
+  requirement(a,'addInternalComments');need(await inScope(c,a,r,'addInternalComments'),404,'Report not found');
+  need(r.status==='closed',409,'Recurrence requires a closed report');
+  const prevention=small(b.prevention,1500);need(prevention,400,'Enter a prevention step');
+  await context(c,'recurrence','recorded');
+  need(await run(c,"UPDATE admin_reports SET status='in_review',updated_at=$1 WHERE id=$2",at,id)===1,409,'Report was not reopened');
+  await run(c,'INSERT INTO admin_messages(id,report_id,kind,body,at,actor) VALUES($1,$2,$3,$4,$5,$6)',randomUUID(),id,'internal','[Recurrence / عودة المشكلة] '+prevention,at,a.id);
+  await event(c,a.id,'recurrence_reopened',r);return reply(200,{ok:true});
+ }
+ need(r.status!=='closed',409,'Report is closed');
  if(b.action==='reply'||b.action==='comment'){
   const note=small(b.text,1800);need(note,400,'Enter a message');
   await run(c,'INSERT INTO admin_messages(id,report_id,kind,body,at,actor) VALUES($1,$2,$3,$4,$5,$6)',randomUUID(),id,b.action==='reply'?'reply':'internal',note,at,a.id);
@@ -478,6 +493,13 @@ async function staffRoutes(c,a,method,path,b,origin,opts){
   const counts={open:0,in_review:0,resolved:0,closed:0,total:0};
   for(const x of v){counts[x.status]=x.n;counts.total+=x.n;}
   await event(c,a.id,'statistics_view',null,String(counts.total));return reply(200,{counts});
+ }
+ if(path==='/api/admin/followups'&&method==='GET'){
+  requirement(a,'viewReports');
+  const cutoff=new Date(Date.now()-recurrenceDelay).toISOString();
+  const result=await rows(c,"SELECT id,reference,title,updated_at,status FROM admin_reports WHERE status='closed' AND updated_at<=$1 ORDER BY updated_at ASC LIMIT 40",cutoff);
+  await event(c,a.id,'followups_view',null,String(result.length));
+  return reply(200,{followups:result.map(r=>({id:r.id,reference:r.reference,title:r.title,dueAt:recurrenceAt(r)})).filter(r=>r.dueAt)});
  }
  if(path==='/api/admin/notifications'&&method==='GET'){
   requirement(a,'viewReports');
