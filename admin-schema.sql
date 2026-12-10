@@ -356,7 +356,13 @@ BEGIN
     RAISE insufficient_privilege USING MESSAGE='Report intake fields cannot be changed by administration';
   END IF;
   IF OLD.status='closed' AND NEW IS DISTINCT FROM OLD THEN
-    RAISE insufficient_privilege USING MESSAGE='Closed reports are read-only';
+    IF coalesce(current_setting('balgh.recurrence',true),'') <> 'recorded'
+       OR NEW.status <> 'in_review'
+       OR (NEW.assigned_to,NEW.organization_id) IS DISTINCT FROM (OLD.assigned_to,OLD.organization_id)
+       OR NOT balgh_admin_report_has(OLD.area,OLD.category,OLD.assigned_to,OLD.organization_id,'addInternalComments')
+       OR NOT balgh_admin_report_has(OLD.area,OLD.category,OLD.assigned_to,OLD.organization_id,'changeReportStatus') THEN
+      RAISE insufficient_privilege USING MESSAGE='Closed reports are read-only outside recurrence review';
+    END IF;
   END IF;
 
   IF NEW.status='closed' AND OLD.status<>'resolved' THEN
