@@ -126,3 +126,27 @@ test('publication and volunteer consent are explicit; voting only counts once pe
  assert.deepEqual((await b('/api/community')).ideas,[]);
  assert.equal((await b('/api/metrics')).totals.votes,0);
 });
+
+test('owner can confirm deletion of their own demo report, including resolved reports, not anyone else or ideas',async t=>{
+ const base=await running(t), own=client(base), stranger=client(base);
+ const trial={kind:'report',title:'Private synthetic deletion fixture',area:'Deira (demo)',description:'Fictional record',category:'camp',before:png,photoConsent:true,reviewConsent:true,location:{lat:23.1,lon:54.3},locationConsent:true};
+ const {id}=await own('/api/records','POST',trial,201);
+ const {id:untouched}=await own('/api/records','POST',{...trial,title:'Keep this separate fixture'},201);
+ const {id:idea}=await own('/api/records','POST',{kind:'idea',title:'Keep this idea',description:'Synthetic',area:'Liwa',category:'camp'},201);
+ await own('/api/records/'+id+'/resolve','POST',{after:png,note:'Synthetic after',photoConsent:true});
+ const pending='/api/records/'+id;
+ await own(pending,'DELETE',{confirmDelete:false},400);
+ await stranger(pending,'DELETE',{confirmDelete:true},404);
+ await own(pending,'DELETE',{confirmDelete:true},403,'https://unrelated.example.test');
+ await own('/api/records/'+idea,'DELETE',{confirmDelete:true},404);
+ const prior=await own('/api/records');
+ assert.equal(prior.find(r=>r.id===id).payload.area,trial.area);
+ assert.equal(prior.find(r=>r.id===id).payload.status,'resolved');
+ assert.equal(prior.find(r=>r.id===id).payload.after,png);
+ await own(pending,'DELETE',{confirmDelete:true});
+ await own(pending,'DELETE',{confirmDelete:true},404);
+ const after=await own('/api/records');
+ assert.equal(after.some(r=>r.id===id),false);
+ assert.equal(after.some(r=>r.id===untouched),true);
+ assert.equal(after.some(r=>r.id===idea),true);
+});
