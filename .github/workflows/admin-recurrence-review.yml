@@ -1,0 +1,53 @@
+name: BALGH recurrence review — isolated PostgreSQL and browser
+on:
+  push:
+    branches: [balgh-admin-recurrence-check]
+permissions:
+  contents: read
+jobs:
+  isolated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: synthetic-ci-owner-password
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+        ports:
+          - 5432:5432
+    env:
+      BALGH_ADMIN_DATABASE_URL: postgres://balgh_admin_runtime:synthetic-ci-runtime-password@127.0.0.1:5432/balgh_admin_staging
+      BALGH_ADMIN_TEST_OWNER_URL: postgres://postgres:synthetic-ci-owner-password@127.0.0.1:5432/balgh_admin_staging
+      NODE_ENV: test
+      BALGH_ADMIN_LOOPBACK: '1'
+      BALGH_ADMIN_STAGING: synthetic-only
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Provision disposable admin database and dedicated restricted login
+        env:
+          PGPASSWORD: synthetic-ci-owner-password
+        run: |
+          psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE balgh_admin_runtime LOGIN PASSWORD 'synthetic-ci-runtime-password' NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION"
+          createdb -h 127.0.0.1 -U postgres balgh_admin_staging
+          psql -h 127.0.0.1 -U postgres -d balgh_admin_staging -v ON_ERROR_STOP=1 -f admin-schema.sql
+          psql -h 127.0.0.1 -U postgres -d balgh_admin_staging -v ON_ERROR_STOP=1 -f staging/guest-evidence.sql
+          echo "BALGH_ADMIN_KEY=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')" >> "$GITHUB_ENV"
+      - run: npm ci --ignore-scripts
+      - name: Existing BALGH baseline (unchanged runtime)
+        run: npm test
+      - name: Staff access and isolated PostgreSQL HTTP tests
+        run: node --test --test-concurrency=1 test-admin-access.mjs test-admin-portal-http.mjs
+      - run: npm install --no-save --package-lock=false --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - name: Admin and reporter screens at mobile and desktop widths
+        run: node tests/admin-portal-browser.mjs
+      - name: Build the isolated staging container without external publication
+        run: docker build -f Dockerfile.admin -t balgh-admin-staging-smoke .
