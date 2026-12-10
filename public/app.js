@@ -228,9 +228,19 @@ document.addEventListener('dragstart',e=>{if(tileFrom(e.target)&&!tileInteractiv
 document.addEventListener('contextmenu',e=>{if(tileFrom(e.target)&&!tileInteractive(e.target))e.preventDefault();});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(tileGesture)tileEnd(e,tileGesture.source,true);if(tileSwapMode)endTileSwap();}});
 
+let showInstallGuide=new URLSearchParams(window.location?.search||'').get('install')==='1';
+function installGuide(){
+ if(!showInstallGuide||window.matchMedia?.('(display-mode: standalone)').matches||navigator.standalone===true)return '';
+ return '<section id="install-guide" class="panel install-guide" aria-labelledby="install-guide-title"><h2 id="install-guide-title">'+T('ثبّت بلّغ على هاتفك','Add BALGH to your phone')+'</h2>'+
+ '<p>'+T('من دون متجر تطبيقات. جهازك يطلب الموافقة على الإضافة.','No app store needed. Your device asks you to confirm.')+'</p><ol>'+
+ '<li><strong>iPhone:</strong> '+T('افتح في Safari، ثم مشاركة ← إضافة إلى الشاشة الرئيسية. فعّل «فتح كتطبيق ويب» إذا ظهر، واضغط إضافة.','Open in Safari. Tap Share → Add to Home Screen. Turn on Open as Web App if shown, and tap Add.')+'</li>'+
+ '<li><strong>Android:</strong> '+T('افتح في Chrome واضغط زر التثبيت إن ظهر. أو من القائمة اختر «تثبيت التطبيق» واتبع التأكيد.','Open in Chrome and tap Install if available, or choose Install app from the browser menu and confirm.')+'</li></ol><div class="row">'+
+ btn(T('تثبيت التطبيق','Install app'),'data-install-from-qr="1"')+
+ btn(T('تابع بدون تثبيت','Continue without installing'),'data-close-install-guide="1"','outline')+'</div></section>';
+}
 function home(){
  const panel='<section class="hero"><div><span class="eyebrow">TATWEER • AL DHAFRA • ENVIRONMENT</span><h1>'+T('كل بلاغ بداية حماية.','Every report starts protection.')+'</h1><p>'+T('أداة بسيطة لأهل الظفرة وزوارها: بلّغ بأمان، اعرف الجهة المناسبة، وتابع ما تغيّر بالدليل.','A simple tool for Al Dhafra residents and visitors: document safely, find the right service, and follow up with evidence.')+'</p><div class="row">'+btn(T('ابدأ بلاغًا','Start a report'),'data-go="report"')+btn(T('ابحث عن جهة مناسبة','Find the right service'),'data-go="near"','hero-secondary')+'</div></div></section>';
- return panel+
+ return installGuide()+panel+
  '<div class="panel waste-home"><div><strong>'+T('أين أتخلّص من النفايات؟','Where can I dispose of waste?')+'</strong><p class="small">'+T('ابحث حسب نوع المخلفات والمنطقة، بدون فتح بلاغ.','Search by material and area without starting a report.')+'</p></div>'+wasteShortcut()+'</div>'+
  '<p class="small tile-order-hint">'+T('اضغط مطولًا ثم اختر بطاقة ثانية لتبديل المكان. الترتيب لهذا المتصفح فقط.','Press and hold, then choose a second card to swap positions. Order is saved for this browser only.')+'</p>'+
  btn(tileSwapMode?T('إلغاء التبديل','Cancel swap'):T('تبديل البطاقات','Swap cards'),'data-toggle-tile-swap="1" aria-pressed="'+tileSwapMode+'"','outline small tile-order-reset')+
@@ -751,6 +761,12 @@ document.addEventListener('click',async e=>{
  }
  if(b.disabled)return;
  const d=b.dataset;
+ if(d.installFromQr)return install();
+ if(d.closeInstallGuide&&page==='home'){
+  showInstallGuide=false;
+  try{const u=new URL(window.location.href);u.searchParams.delete('install');window.history.replaceState(null,'',u.pathname+u.search+u.hash);}catch{}
+  render();return;
+ }
  if(d.openWaste)return go('waste');
  if(d.wasteReport&&['waste','home'].includes(page)){
   pointLoc=null;pointConsent=false;pointError='';pointDraft={};return go('point');
