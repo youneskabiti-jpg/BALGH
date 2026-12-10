@@ -82,7 +82,7 @@ function privatePayload(row){
 function record(row,staff=false,summary=false){
  const p=privatePayload(row);
  if(staff){
-  delete p.location;delete p.locationConsent;
+  delete p.location;delete p.locationConsent;delete p.manualArea;
   if(summary){
    p.hasBefore=Boolean(p.before);p.hasAfter=Boolean(p.after);
    delete p.before;delete p.after;
@@ -134,6 +134,7 @@ async function pointsFor(db,owner){
 function recordPayload(a){
  if(!kinds.has(a.kind)||!categories.includes(a.category)||!str(a.title,120))fail(400,'Invalid record.');
  const p={title:str(a.title,120),description:str(a.description,1500),category:a.category,area:str(a.area,80),status:'open',demo:true,evidence:'self_reported'};
+ if(a.kind==='report'&&str(a.manualArea,80))p.manualArea=str(a.manualArea,80);
  if(a.before){
   if(a.photoConsent!==true)fail(400,'Photo permission is required.');
   p.before=cleanPhoto(a.before);
@@ -299,7 +300,7 @@ async function dispatch(req,res,url,origin,db,opts){
    if(!row)fail(404,'Not found.');
    if(a.removeLocation!==true&&a.removePhotos!==true&&a.reviewConsent!==false&&a.publishConsent!==false)fail(400,'Choose a permission to withdraw.');
    const p=privatePayload(row);
-   if(a.removeLocation===true){delete p.location;delete p.locationConsent;}
+   if(a.removeLocation===true){delete p.location;delete p.locationConsent;delete p.manualArea;}
    if(a.removePhotos===true){delete p.before;delete p.after;}
    delete p.version;delete p.publishConsent;delete p.reviewConsent;
    const verified=Boolean(row.verified)&&a.removePhotos!==true&&a.reviewConsent!==false;
