@@ -179,3 +179,17 @@ test('other requires a typed label and keeps it private',async t=>{
  const staff=await reviewer('/api/reviewer/cases/'+saved.id);
  assert.equal(staff.case.payload.manualType,undefined);
 });
+
+test('a second photo on a new report is optional and needs separate consent without resolving it',async t=>{
+ const base=await running(t), own=client(base);
+ const a={kind:'report',category:'camp',title:'Synthetic photo pair',description:'Fictional',area:'Liwa',photoConsent:true,before:png};
+ const noAfter=await own('/api/records','POST',a,201);
+ await own('/api/records','POST',{...a,after:png},400);
+ const hasAfter=await own('/api/records','POST',{...a,after:png,afterPhotoConsent:true},201);
+ const records=await own('/api/records');
+ assert.equal(records.find(r=>r.id===noAfter.id).payload.after,undefined);
+ const both=records.find(r=>r.id===hasAfter.id).payload;
+ assert.ok(both.before.startsWith('data:image/'));
+ assert.ok(both.after.startsWith('data:image/'));
+ assert.equal(both.status,'open');
+});

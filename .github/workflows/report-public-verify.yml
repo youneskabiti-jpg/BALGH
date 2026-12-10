@@ -17,8 +17,8 @@ jobs:
           base=https://balgh-production.up.railway.app
           for attempt in {1..24}; do
             if curl --fail --silent --show-error --max-time 8 "$base/" -o /tmp/balgh-live.html &&
-               grep -q 'app.js?v=manual-report1' /tmp/balgh-live.html &&
-               curl --fail --silent --show-error --max-time 8 "$base/app.js?v=manual-report1" -o /tmp/balgh-live.js &&
+               grep -q 'app.js?v=before-after1' /tmp/balgh-live.html &&
+               curl --fail --silent --show-error --max-time 8 "$base/app.js?v=before-after1" -o /tmp/balgh-live.js &&
                cmp -s public/app.js /tmp/balgh-live.js &&
                curl --fail --silent --show-error --max-time 15 "$base/issue-examples.png" -o /tmp/balgh-photos.png &&
                cmp -s public/issue-examples.png /tmp/balgh-photos.png &&

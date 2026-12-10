@@ -22,7 +22,7 @@ const owns='r.id=? AND (r.owner=? OR r.owner=?)';
 const WITH_META='records r LEFT JOIN case_meta m ON m.id=r.id';
 const select='r.id,r.owner,r.kind,r.payload,r.created,m.version,m.status,m.verified,m.review_consent,m.publish_consent';
 const age=31536000;
-const MAX_BODY=2_900_000;
+const MAX_BODY=3_650_000;
 class HttpError extends Error{constructor(status,message){super(message);this.status=status;}}
 const fail=(s,m)=>{throw new HttpError(s,m);};
 function cookie(name,value,secs,secure){
@@ -143,6 +143,11 @@ function recordPayload(a){
   if(!p.before)fail(400,'Use a valid JPEG, PNG, or WebP photo.');
  }
  if(a.kind==='report'&&!p.before)fail(400,'Photo required.');
+ if(a.after){
+  if(a.kind!=='report'||a.afterPhotoConsent!==true)fail(400,'After photo permission is required.');
+  p.after=cleanPhoto(a.after);
+  if(!p.after)fail(400,'Use a valid after photo.');
+ }
  if(a.location&&a.locationConsent===true&&typeof a.location.lat==='number'&&typeof a.location.lon==='number'&&
   Number.isFinite(a.location.lat)&&Math.abs(a.location.lat)<=90&&Number.isFinite(a.location.lon)&&Math.abs(a.location.lon)<=180) {
   p.location={lat:a.location.lat,lon:a.location.lon};p.locationConsent=true;

@@ -66,6 +66,10 @@ try {
  await form.locator('[name=category]').selectOption('water');
  await form.locator('[name=title]').fill('Fictional browser fixture');
  await form.locator('[name=description]').fill('Fictional water example for isolated software verification.');
+ const boxBefore=await form.locator('[data-photo-slot=before]').boundingBox();
+ const boxAfter=await form.locator('[data-photo-slot=after]').boundingBox();
+ assert.ok(boxBefore.x>boxAfter.x,'Before belongs on the right');
+ assert.ok(!(await form.locator('[name=afterPhotoConsent]').evaluate(e=>e.required)));
  await form.locator('[name=beforeUpload]').setInputFiles({
   name:'synthetic.png',mimeType:'image/png',buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64')
  });

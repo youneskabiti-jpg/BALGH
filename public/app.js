@@ -68,7 +68,7 @@ function backInApp(){
  if(!previous)return;
  if(page==='report'){
   const draft=$('#reportForm');
-  if(draft&&fileFor(draft,'before')&&!window.confirm(T('إذا رجعت ستبقى كتابة البلاغ، لكن عليك اختيار الصورة من جديد. هل ترجع؟','Going back keeps your report text, but you must reselect the photo. Go back?')))return;
+  if(draft&&(fileFor(draft,'before')||fileFor(draft,'after'))&&!window.confirm(T('إذا رجعت ستبقى كتابة البلاغ، لكن عليك اختيار الصورة من جديد. هل ترجع؟','Going back keeps your report text, but you must reselect the photo. Go back?')))return;
   syncReport();
  }
  screenHistory.pop();go(previous,true);
@@ -96,8 +96,8 @@ function home(){
  return panel+notice(T('BALGH نموذج هاكاثون مستقل. لا يرسل بلاغات تلقائيًا ولا يحلّ محل الجهات الرسمية. استخدم بيانات خيالية وصورًا توضيحية فقط في العرض.','BALGH is an independent hackathon demo. It does not send official reports or replace authorities. Use only fictional data and illustrative images in the demo.'))+
  '<h2>'+T('اختر المشكلة التي رأيتها','Choose the issue you noticed')+'</h2><div class="grid cards">'+Object.entries(data).filter(([k])=>k!=='other').map(([k,d])=>'<article class="card tile">'+categoryPhoto(k)+'<div class="inside"><h3>'+esc(tr(d.name))+'</h3><p>'+esc(tr(d.threat))+'</p>'+(k==='coast'?'<a class="small tile-credit" href="/photo-credits.html">'+T('حقوق الصورة','Photo credits')+'</a>':'')+btn(T('ابدأ من هنا','Start here'),'data-category="'+k+'"','outline')+'</div></article>').join('')+'</div><h2>'+T('شارك وتابع الأثر','Participate and follow progress')+'</h2><div class="grid">'+box(T('مبادرات خضراء','Green initiatives'),'<p>'+T('اقترح مبادرة أو صوّت طوعًا.','Propose an idea or vote voluntarily.')+'</p>'+btn(T('استكشف المبادرات','Explore initiatives'),'data-go="ideas"','outline'))+box(T('أدلة التقدم','Evidence of progress'),'<p>'+T('نتائج ذاتية ومراجعات منفصلة دون مبالغة.','Separate self-reported updates and reviewer outcomes.')+'</p>'+btn(T('عرض الأثر','View impact'),'data-go="impact"','outline'))+box(T('قياس ميداني بسيط','Simple field check'),'<p>'+T('عدّ القطع قبل وبعد من نفس نقطة التصوير.','Count before and after from the same photo point.')+'</p>'+btn(T('افتح بطاقة القياس','Open the field card'),'data-go="field"','outline'))+'</div>';
 }
-function photoFields(prefix,required=true){
- return '<fieldset class="upload"><legend>'+T('إضافة صورة','Add a photo')+'</legend><p class="muted">'+T('استخدم صورة توضيحية لا تُظهر أشخاصًا أو لوحات أو مواقع حساسة. JPEG / PNG / WebP حتى 15 ميغابايت.','Use an illustrative image without people, plates or sensitive locations. JPEG / PNG / WebP, up to 15 MB.')+'</p><div class="photo-actions"><label class="pick"><span>'+T('رفع صورة','Upload a photo')+'</span><input type="file" name="'+prefix+'Upload" accept="image/jpeg,image/png,image/webp"></label><label class="pick"><span>'+T('التقاط بالكاميرا','Take a photo')+'</span><input type="file" name="'+prefix+'Camera" accept="image/jpeg,image/png,image/webp" capture="environment"></label></div><output class="photo-status" aria-live="polite">'+T('لم تُضف صورة بعد.','No photo added yet.')+'</output>'+check('photoConsent',T('أوافق على حفظ هذه الصورة داخل نموذج BALGH التجريبي.','I agree to store this photo inside the BALGH demo.'),required)+'</fieldset>';
+function photoFields(prefix,required=true,pair=false){
+ return '<fieldset class="upload" data-photo-slot="'+prefix+'"><legend>'+(prefix==='before'?T('قبل','Before'):pair?T('بعد (اختياري)','After (optional)'):T('بعد المعالجة','After resolution'))+'</legend><p class="muted">'+T('استخدم صورة توضيحية لا تُظهر أشخاصًا أو لوحات أو مواقع حساسة. JPEG / PNG / WebP حتى 15 ميغابايت.','Use an illustrative image without people, plates or sensitive locations. JPEG / PNG / WebP, up to 15 MB.')+'</p><div class="photo-actions"><label class="pick"><span>'+T('رفع صورة','Upload a photo')+'</span><input type="file" name="'+prefix+'Upload" accept="image/jpeg,image/png,image/webp"></label><label class="pick"><span>'+T('التقاط بالكاميرا','Take a photo')+'</span><input type="file" name="'+prefix+'Camera" accept="image/jpeg,image/png,image/webp" capture="environment"></label></div><output class="photo-status" aria-live="polite">'+T('لم تُضف صورة بعد.','No photo added yet.')+'</output>'+(pair?btn(T('إزالة الصورة','Remove photo'),'data-clear-photo="'+prefix+'" hidden','outline small'):'')+check(pair&&prefix==='after'?'afterPhotoConsent':'photoConsent',T('أوافق على حفظ هذه الصورة داخل بلّغ.','I agree to store this photo in BALGH.'),required)+'</fieldset>';
 }
 const ownReportId=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 function similarOwnReport(rows, draft, now=Date.now()){
@@ -126,7 +126,7 @@ function report(){
  input(T('عنوان البلاغ','Report title'),'title','required maxlength="120"',reportDraft.title)+select(T('المنطقة من القائمة','Area from list'),'area',options(areas.map(([id,ar])=>[id,id==='Other'?T('أخرى / اكتب يدويًا','Other / type manually'):T(ar,id)]),reportDraft.area),'reportAreaSelect')+
  input(T('أو اكتب اسم المنطقة يدويًا','Or enter the area manually'),'areaManual','maxlength="80" id="reportAreaManual" autocomplete="off"',reportDraft.areaManual)+
  '<p class="small">'+T('يكفي اسم الحي أو المنطقة، مثل ديرة أو ليوا. تقدر تذكر معلمًا عامًا قريبًا في خانة الوصف. لا تكتب عنوان منزل أو إحداثيات.','You can mention a nearby public landmark in the description. Do not enter a home address or coordinates.')+'</p>'+
- text(T('الوصف','Description'),'description','required maxlength="1500"',reportDraft.description)+photoFields('before')+
+ text(T('الوصف','Description'),'description','required maxlength="1500"',reportDraft.description)+'<p class="muted">'+T('أضف صورة قبل المعالجة. صورة بعد المعالجة اختيارية، ويمكنك إضافتها لاحقًا من بلاغاتي.','Add a photo before resolution. An after photo is optional and can be added later from My reports.')+'</p><div class="report-photo-pair">'+photoFields('before',true,true)+photoFields('after',false,true)+'</div>'+
  '<fieldset class="upload"><legend>'+T('الموقع الدقيق (اختياري)','Precise location (optional)')+'</legend>'+check('locationConsent',T('أوافق على حفظ الموقع الدقيق بشكل خاص مع هذا البلاغ.','I consent to privately storing precise location with this report.'))+
  '<div class="row">'+btn(T('استخدم موقعي الآن','Use my location now'),'id="gps" disabled','outline')+'<output id="gpsStatus" aria-live="polite">'+T('لم يُضف موقع. اسم المنطقة يكفي.','No location attached. Area alone is enough.')+'</output></div>'+mapPicker('report')+'</fieldset>'+
  '<div class="subform">'+btn(T('تحقّق من بلاغاتي المشابهة','Check my similar reports'),'data-own-similar="1"','outline')+
@@ -422,7 +422,7 @@ async function photo(file){
 }
 const chosenFiles=new WeakMap();
 function fileFor(form,prefix){
- return chosenFiles.get(form)||form.elements.namedItem(prefix+'Camera')?.files?.[0]||form.elements.namedItem(prefix+'Upload')?.files?.[0];
+ return chosenFiles.get(form)?.[prefix]||form.elements.namedItem(prefix+'Camera')?.files?.[0]||form.elements.namedItem(prefix+'Upload')?.files?.[0];
 }
 function localExport(){
  const safe=records.map(r=>({id:r.id,kind:r.kind,created:r.created,category:r.payload?.category,area:r.payload?.area,
@@ -446,11 +446,14 @@ document.addEventListener('change',e=>{
   geoAttempt++;$('#gps').disabled=!el.checked;
   if(!el.checked){reportLoc=null;mapDraft.report=null;const panel=$('#location-map-report');panel?.querySelector('.map-pin')?.setAttribute('r',0);const ms=panel?.querySelector('.map-status');if(ms)ms.textContent='';geostate(T('تم مسح الموقع.','Location cleared.'));}
  }
- if(el.type==='file'&&f&&el.files[0]){
-  chosenFiles.set(f,el.files[0]);
+ if(el.type==='file'&&f&&/^(before|after)(Camera|Upload)$/.test(el.name)&&el.files?.[0]){
+  const prefix=el.name.startsWith('before')?'before':'after';
+  chosenFiles.set(f,{...chosenFiles.get(f),[prefix]:el.files[0]});
   const other=el.name.endsWith('Camera')?el.name.replace('Camera','Upload'):el.name.replace('Upload','Camera');
   const alt=f.elements.namedItem(other);if(alt)alt.value='';
-  const status=f.querySelector('.photo-status');if(status)status.textContent=T('الصورة جاهزة للمراجعة والحفظ.','Photo selected. It will upload only when you save.');
+  const slot=el.closest('[data-photo-slot]'), clear=slot?.querySelector('[data-clear-photo]');
+  if(clear)clear.hidden=false;
+  const status=slot?.querySelector('.photo-status');if(status)status.textContent=T('الصورة جاهزة للمراجعة والحفظ.','Photo selected. It will upload only when you save.');
  }
 });
 document.addEventListener('input',e=>{
@@ -496,6 +499,15 @@ document.addEventListener('click',async e=>{
   const id=d.openOwnReport;
   if(page!=='report'||!ownReportId(id)||!records.some(r=>r.id===id&&r.kind==='report'))return;
   go('track');const card=$('#my-report-'+id);card?.focus({preventScroll:true});card?.scrollIntoView({block:'start'});return;
+ }
+ if(d.clearPhoto){
+  const prefix=d.clearPhoto, form=b.form,slot=b.closest('[data-photo-slot]');
+  if(form?.id!=='reportForm'||!['before','after'].includes(prefix)||!slot)return;
+  const saved=chosenFiles.get(form);if(saved)delete saved[prefix];
+  for(const key of ['Camera','Upload']){const field=form.elements.namedItem(prefix+key);if(field)field.value='';}
+  const consent=form.elements.namedItem(prefix==='after'?'afterPhotoConsent':'photoConsent');if(consent)consent.checked=false;
+  const status=slot.querySelector('.photo-status');if(status)status.textContent=T('لم تُضف صورة بعد.','No photo added yet.');
+  b.hidden=true;slot.querySelector('input[type=file]')?.focus();return;
  }
  if(d.appBack)return backInApp();
  if(d.go)return go(d.go);
@@ -597,6 +609,10 @@ document.addEventListener('submit',async e=>{
     if(payload.category==='other')payload.manualType=get('manualType').trim();
     if(!fd.has('photoConsent'))throw Error(T('وافق على حفظ الصورة أولًا.','Consent to storing the photo first.'));
     payload.photoConsent=true;payload.evidence='self_reported';payload.before=await photo(fileFor(form,'before'));
+    const after=fileFor(form,'after');if(after){
+     if(!fd.has('afterPhotoConsent'))throw Error(T('وافق على حفظ صورة «بعد» أو أزلها.','Consent to storing the after photo or remove it.'));
+     payload.afterPhotoConsent=true;payload.after=await photo(after);
+    }
     payload.reviewConsent=fd.has('reviewConsent');
     if(fd.has('locationConsent')&&reportLoc){payload.locationConsent=true;payload.location=reportLoc;}
    } else if(kind==='idea'){payload.publishConsent=fd.has('publishConsent');}
