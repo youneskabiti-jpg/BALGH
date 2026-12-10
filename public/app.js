@@ -541,7 +541,7 @@ document.addEventListener('input',e=>{
 document.addEventListener('click',async e=>{
  const b=e.target.closest('button');
  const tile=tileFrom(e.target);
- if(tile?.dataset.issueTile===ignoreTileKey&&Date.now()<ignoreTileClickUntil){e.preventDefault();return;}
+ if(e.detail!==0&&tile?.dataset.issueTile===ignoreTileKey&&Date.now()<ignoreTileClickUntil){e.preventDefault();return;}
  if(!b){
   if(page==='home'&&tile&&!tileInteractive(e.target)&&tileOrder.includes(tile.dataset.issueTile)){if(tileSwapMode)return selectTileSwap(tile.dataset.issueTile);selected=tile.dataset.issueTile;return go('report');}
   return;
