@@ -446,7 +446,7 @@ function wasteFinder(){
  '<div class="row">'+btn(T('استخدم موقعي','Use my location'),'data-waste-gps="1"','outline')+(wasteLoc?btn(T('امسح موقعي','Clear my location'),'data-waste-clear="1"','outline'):'')+'</div>'+
  '<form id="wasteAreaForm" class="subform">'+input(T('اكتب منطقتك (اختياري)','Type your area (optional)'),'wasteArea','maxlength="80" id="wasteAreaInput" autocomplete="off"',wasteDraft)+'<button type="submit">'+T('ابحث بالمنطقة','Search by area')+'</button></form>'+
  '<p class="small">'+T('الموقع يبقى في جهازك. المسافة، إن ظهرت، تُحسب على خط مستقيم.','Your location stays on this device. Distances are straight-line estimates.')+'</p><div id="wasteGPSStatus" role="status" aria-live="polite">'+(wasteError?notice(wasteError):'')+'</div>'+(dirStatus?notice(dirStatus):'')+'</div>'+
- (results.length?'<div class="grid">'+results.map(({site,km},index)=>'<article class="card waste-result"><p class="small">'+(km===null?T('نقطة موثّقة؛ المسافة غير محسوبة','Verified point; distance not calculated'):T(index===0?'الأقرب في دليلنا: ':'المسافة: ',index===0?'Nearest in our directory: ':'Distance: ')+num(km)+' '+T('كم تقريبًا','km approx.'))+'</p><h2>'+esc(tr(site.name))+'</h2><p>'+esc(tr(site.note))+'</p><div class="row">'+(site.directions?href(site.directions,T('الاتجاهات','Directions')):'')+(/^\d+$/.test(site.phone||'')?href('tel:'+site.phone,T('اتصل للتأكد','Call to confirm')):'')+href(site.url,T('المصدر الرسمي','Official source'))+'</div></article>').join('')+'</div>':
+ (results.length?'<div class="grid">'+results.map(({site,km},index)=>'<article class="card waste-result"><p class="small">'+(km===null?T('نقطة موثّقة؛ المسافة غير محسوبة','Verified point; distance not calculated'):T(index===0?'الأقرب في دليلنا: ':'المسافة: ',index===0?'Nearest in our directory: ':'Distance: ')+num(km)+' '+T('كم تقريبًا','km approx.'))+'</p><h2>'+esc(tr(site.name))+'</h2><p>'+(site.id==='rz'?T('نقطة لاستقبال العبوات البلاستيكية الفارغة في محطة الحافلات. تأكد من التشغيل قبل الذهاب.','Empty plastic bottle drop-off at the bus station. Check availability before travelling.'):esc(tr(site.note)))+'</p><div class="row">'+(site.directions?href(site.directions,T('الاتجاهات','Directions')):'')+'</div></article>').join('')+'</div>':
  notice(!directoryChecked&&!dirStatus?T('جارٍ تحميل الدليل…','Loading the directory…'):wasteLoc?T('GPS اشتغل، لكن لا توجد نقطة موثّقة قريبة تستقبل هذا النوع في دليلنا.','GPS succeeded, but our directory has no verified nearby point for this material.'):T('ما وجدنا نقطة استقبال موثّقة تطابق هذا النوع والمنطقة. تحقق من الخدمة الرسمية قبل الذهاب.','No verified drop-off matches this material and area. Check with the official service before travelling.')))+dubaiHelp+
  '<div class="panel waste-home"><div><strong>'+T('ساعد في تطوير بلّغ','Help improve BALGH')+'</strong><p class="small">'+T('شفت مخلفات في طريقك؟ سجّل مكانها من مكان آمن. موقع البحث لا يُضاف إلى البلاغ تلقائيًا.','Saw litter on your route? Report its location from a safe spot. Your search location is not automatically attached.')+'</p></div>'+btn(T('شارك موقع نفايات في طريقك','Report litter on your route'),'data-waste-report="1"','outline')+'</div>'+
   '<div class="panel waste-fallback"><strong>'+T('للاستلام أو الاستفسار في الظفرة','Collection or help in Al Dhafra')+'</strong><p>'+T('الأثاث ومخلفات الحدائق: استفسر عن خدمة الجمع. للبطاريات أو المواد المجهولة، اطلب توجيه الجهة المختصة ولا تضعها في حاويات التدوير العادية.','For furniture or garden waste, ask about collection. For batteries or unknown materials, ask the official service; do not put them in ordinary recycling bins.')+'</p><div class="row">'+href(portal,T('افتح تمّ','Open TAMM'))+href('https://www.tadweer.ae/media/al-dhafra-mobilisation-awareness-campaign-tajmeee-waste-collection',T('المصدر: خدمة الجمع في الظفرة','Source: Al Dhafra waste collection'))+'</div></div>';
@@ -495,8 +495,8 @@ function measureWords(before,after,kind){
  const unit=kind==='water'?T(' لتر',' L'):T(' قطعة',' pieces');
  if(v.delta===0)return T('لا تغيير','No change');
  const label=v.delta>0?(kind==='water'?T('توفير تقديري: ','Estimated saving: '):T('انخفاض: ','Decrease: ')):T('زيادة: ','Increase: ');
- const percentage=v.pct===null?T(' · لا يمكن حساب النسبة لأن قراءة «قبل» صفر.',' · No percentage because the before value is zero.'):' · '+num(v.pct)+T('٪','%');
- return label+num(Math.abs(v.delta))+unit+percentage;
+ const percentage=v.pct===null?T(' · لا يمكن حساب النسبة لأن قراءة «قبل» صفر.',' · No percentage because the before value is zero.'):' · '+(v.pct<0.1?T('أقل من 0.1٪','under 0.1%'):num(v.pct)+T('٪','%'));
+ const magnitude=new Intl.NumberFormat(lang==='ar'?'ar-AE':'en-AE',{maximumFractionDigits:6}).format(Math.abs(v.delta));return label+magnitude+unit+percentage;
 }
 function waterValues(form){
  const b=String(form.elements.baseline.value).trim(),a=String(form.elements.current.value).trim();
@@ -513,7 +513,7 @@ function farm(){
  const vals=records.filter(r=>r.kind==='water');
  return section('05 · BALGH',T('حاسبة المياه','Water calculator'),T('قارن الاستهلاك خلال مدتين متساويتين. استخدم استهلاك الفترة، لا القراءة التراكمية للعداد.','Compare water use over two equal periods. Enter the amount used in each period, not the cumulative meter reading.'))+
  '<div class="split"><form id="waterForm" class="panel">'+
- '<div class="measurement-example"><strong>'+T('مثال: 100 لتر في أسبوع، ثم 80 لترًا في أسبوع مماثل.','Example: 100 L in one week, then 80 L in a comparable week.')+'</strong>'+btn(T('جرّب المثال','Try the example'),'data-water-example="1"','outline small')+'</div>'+
+ '<div class="measurement-example"><strong>'+T('مثال: 100 لتر في أسبوع، ثم 80 لترًا في أسبوع مماثل.','Example: 100 L in one week, then 80 L in a comparable week.')+'</strong>'+ '<div class="row">'+btn(T('جرّب المثال','Try the example'),'data-water-example="1"','outline small')+btn(T('ابدأ قياسي','Enter my readings'),'data-water-own="1"','outline small')+'</div></div>'+
  select(T('الوحدة','Unit'),'waterUnit',options([['l',T('لتر','Litres')],['m3',T('متر مكعّب (م³)','Cubic metres (m³)')]],'l'),'waterUnit')+
  select(T('مدة كل فترة','Length of each period'),'waterPeriod',options(Object.entries(waterPeriods).map(([k,v])=>[k,tr(v)]),'week'))+
  '<div class="grid">'+input(T('الاستهلاك قبل','Use before'),'baseline','type="number" min="0" max="1000000000" step="any" required')+
@@ -532,10 +532,10 @@ function fieldCheck(){
  return '<section class="field-page">'+section('FIELD · BALGH',T('القياس الميداني','Field check'),T('اختبار مبسّط للمخلفات العادية فقط، دون إرسال أو حفظ تلقائي.','A simple check for ordinary litter only, with no automatic save or submission.'))+
  notice(T('لا تلمس الأجهزة أو المخلفات الحادة أو المواد المجهولة. لا تدخل الطرق أو المياه أو المواقع المحمية. اكتفِ بالتوثيق من مكان آمن وأبلغ الجهة المختصة.','Do not handle sharp, powered or unknown waste. Avoid roads, water and protected areas. Observe safely and notify the appropriate authority.'))+
  '<ol class="field-checklist"><li>'+T('اختر مكانًا آمنًا وحدّد مساحة واضحة للعدّ.','Choose a safe spot and define the area to count.')+'</li><li>'+T('عدّ القطع قبل وبعد في نفس المساحة. الصورة اختيارية، ومن دون أشخاص أو لوحات.','Count before and after within the same area. Photos are optional and must not show people or plates.')+'</li><li>'+T('عدّ القطع المرئية، وإذا وزنت مخلفات عادية، اطرح وزن الوعاء الفارغ.','Count visible pieces. If you weigh ordinary litter, subtract the empty container weight.')+'</li></ol>'+
- '<form id="fieldForm" class="panel"><div class="measurement-example"><strong>'+T('مثال: قبل 14 قطعة، وبعد قطعتان.','Example: 14 pieces before, 2 after.')+'</strong>'+btn(T('جرّب المثال','Try the example'),'data-field-example="1"','outline small')+'</div><div class="grid">'+input(T('القطع قبل','Pieces before'),'before','type="number" min="0" max="100000" step="1" required',fieldDraft?.before??'')+
- input(T('القطع بعد','Pieces after'),'after','type="number" min="0" max="100000" step="1" required',fieldDraft?.after??'')+
- input(T('الوزن الإجمالي (كغ، اختياري)','Gross weight (kg, optional)'),'gross','type="number" min="0" max="5000" step="0.01"',fieldDraft?.gross??'')+
- input(T('وزن الوعاء الفارغ (كغ، اختياري)','Empty container (kg, optional)'),'tare','type="number" min="0" max="5000" step="0.01"',fieldDraft?.tare??'')+'</div>'+
+ '<form id="fieldForm" class="panel"><div class="measurement-example"><strong>'+T('مثال: قبل 14 قطعة، وبعد قطعتان.','Example: 14 pieces before, 2 after.')+'</strong>'+btn(T('جرّب المثال','Try the example'),'data-field-example="1"','outline small')+'</div><div class="grid">'+input(T('القطع قبل','Pieces before'),'before','type="number" min="0" max="100000" step="1" required',fieldDraft?.example?'':(fieldDraft?.before??''))+
+ input(T('القطع بعد','Pieces after'),'after','type="number" min="0" max="100000" step="1" required',fieldDraft?.example?'':(fieldDraft?.after??''))+
+ input(T('الوزن الإجمالي (كغ، اختياري)','Gross weight (kg, optional)'),'gross','type="number" min="0" max="5000" step="0.01"',fieldDraft?.example?'':(fieldDraft?.gross??''))+
+ input(T('وزن الوعاء الفارغ (كغ، اختياري)','Empty container (kg, optional)'),'tare','type="number" min="0" max="5000" step="0.01"',fieldDraft?.example?'':(fieldDraft?.tare??''))+'</div>'+
  check('sameArea',T('العدّان لنفس المساحة.','Both counts cover the same area.'),true,Boolean(fieldDraft&&!fieldDraft.example))+'<button type="submit">'+T('احسب مسودة الدليل','Calculate evidence draft')+'</button></form>'+result+'</section>';
 }
 function impact(){
@@ -710,7 +710,7 @@ document.addEventListener('change',e=>{
 document.addEventListener('input',e=>{
  const f=e.target.form;if(f?.id==='wasteAreaForm'&&e.target.name==='wasteArea')wasteDraft=e.target.value;if(f?.id==='sharePointForm')pointDraft={address:f.elements.pointAddress.value,note:f.elements.pointNote.value};if(f&&f.closest?.('#app')&&f.id!=='nearAreaForm')changedForms.add(f);if(f?.id==='reportForm'&&['title','description','area','areaManual'].includes(e.target.name))syncReport();
  if(f?.id==='reportForm'&&['areaManual','manualType'].includes(e.target.name)){const out=$('#ownSimilar');if(out)out.textContent='';}
- if(f?.id==='waterForm'){if(['baseline','current','waterUnit'].includes(e.target.name))delete f.dataset.example;updateWaterPreview(f);}
+ if(f?.id==='waterForm'){if(e.target.name==='waterUnit'&&f.dataset.example){const m3=f.elements.waterUnit.value==='m3';f.elements.baseline.value=m3?'0.1':'100';f.elements.current.value=m3?'0.08':'80';}updateWaterPreview(f);}
  if(f?.dataset.resolve&&e.target.name==='note')afterDraft.set(f.dataset.resolve,e.target.value);
 });
 document.addEventListener('click',async e=>{
@@ -859,6 +859,10 @@ document.addEventListener('click',async e=>{
   return;
  }
  if(d.fieldPrint)return window.print();
+ if(d.waterOwn&&page==='farm'){
+  const f=b.form;if(f?.id!=='waterForm')return;delete f.dataset.example;
+  f.elements.baseline.value='';f.elements.current.value='';f.elements.equalPeriod.checked=false;updateWaterPreview(f);f.elements.baseline.focus();return;
+ }
  if(d.waterExample&&page==='farm'){
   const form=b.form;if(!form||form.id!=='waterForm')return;
   form.elements.waterUnit.value='l';form.elements.waterPeriod.value='week';form.elements.baseline.value='100';form.elements.current.value='80';
@@ -965,7 +969,7 @@ document.addEventListener('submit',async e=>{
    } else if(kind==='idea'){payload.publishConsent=fd.has('publishConsent');}
    else {
     const v=waterValues(form);
-    if(form.dataset.example)throw Error(T('هذا مثال فقط. غيّر الأرقام إلى قياساتك قبل الحفظ.','This is the example. Enter your own readings before saving.'));
+    if(form.dataset.example)throw Error(T('هذا مثال فقط. اضغط «ابدأ قياسي» لإدخال قيمك قبل الحفظ.','This is an example. Choose Enter my readings before saving.'));
     if(!v||!fd.has('equalPeriod')||!Object.hasOwn(waterPeriods,get('waterPeriod')))throw Error(T('تحقق من القيم، وأكّد أن الفترتين متساويتان.','Check the values and confirm the periods are equal.'));
     payload.title=get('title').trim()||T('قياس مياه','Water measurement');
     payload.description=T('مدة كل فترة: ','Length of each period: ')+tr(waterPeriods[get('waterPeriod')])+'. '+get('description');

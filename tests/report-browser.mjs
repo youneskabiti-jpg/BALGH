@@ -37,6 +37,7 @@ try {
  await page.locator('.waste-home [data-open-waste]').click();
  await page.locator('.waste-result').filter({hasText:'مدينة زايد'}).getByRole('heading').waitFor();
  assert.equal(await page.locator('#wasteAreaInput').evaluate(el=>el.required),false);
+ assert.equal(await page.locator('.waste-result').filter({hasText:'مدينة زايد'}).locator('a').count(),1);
  const direct=await page.locator('.waste-result').filter({hasText:'مدينة زايد'}).locator('a[href*="google.com/maps"]').getAttribute('href');
  assert.ok(direct.includes('destination=')&&!direct.includes('origin='));
  await page.locator('[data-waste-gps]').click();
@@ -271,6 +272,8 @@ try {
  await water.locator('[data-water-example]').click();
  assert.match(await page.locator('#waterDiff').innerText(),/20 L.*20%/);
  await water.locator('[name=waterUnit]').selectOption('m3');
+ assert.match(await water.locator('#waterDiff').innerText(),/20 L.*20%/);
+ await water.locator('[data-water-own]').click();
  await water.locator('[name=baseline]').fill('0.1');
  await water.locator('[name=current]').fill('0.08');
  assert.match(await page.locator('#waterDiff').innerText(),/20 L.*20%/);
