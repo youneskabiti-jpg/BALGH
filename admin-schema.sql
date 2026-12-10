@@ -160,6 +160,99 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
 $$;
 
 
+-- DDL/bootstrap owner can seed synthetic identities; the HTTP login is intentionally distinct.
+-- Auth-flow markers must be installed LOCAL only after password/TOTP or invite validation.
+CREATE FUNCTION balgh_admin_staff_write_check() RETURNS trigger
+LANGUAGE plpgsql SET search_path=pg_catalog,public AS $
+DECLARE
+  caller admin_staff%ROWTYPE;
+  auth_flow text := nullif(current_setting('balgh.auth_flow',true),'');
+  auth_staff_id text := nullif(current_setting('balgh.auth_staff_id',true),'');
+BEGIN
+  IF current_user <> 'balgh_admin_runtime' THEN RETURN NEW; END IF;
+
+  IF TG_OP='UPDATE' AND auth_flow IN ('login','onboard') THEN
+    IF balgh_admin_actor_id() IS NOT NULL OR auth_staff_id IS DISTINCT FROM OLD.id THEN
+      RAISE insufficient_privilege USING MESSAGE='Credential write context does not match the account';
+    END IF;
+    IF (NEW.id,NEW.username,NEW.name,NEW.role,NEW.permissions,NEW.areas,NEW.categories,NEW.organization_id)
+       IS DISTINCT FROM
+       (OLD.id,OLD.username,OLD.name,OLD.role,OLD.permissions,OLD.areas,OLD.categories,OLD.organization_id)
+       OR NEW.last_step<=OLD.last_step OR NEW.last_step<0 THEN
+      RAISE insufficient_privilege USING MESSAGE='Invalid credential transition';
+    END IF;
+    IF auth_flow='login' THEN
+      IF OLD.status<>'active' OR
+        (NEW.status,NEW.password_hash,NEW.totp_secret) IS DISTINCT FROM (OLD.status,OLD.password_hash,OLD.totp_secret) THEN
+        RAISE insufficient_privilege USING MESSAGE='Login may only advance the TOTP step';
+      END IF;
+    ELSE
+      IF OLD.status<>'invited' OR NEW.status<>'active'
+        OR OLD.password_hash IS NOT NULL OR OLD.totp_secret IS NOT NULL
+        OR coalesce(length(NEW.password_hash),0)=0 OR coalesce(length(NEW.totp_secret),0)=0 THEN
+        RAISE insufficient_privilege USING MESSAGE='Onboarding may only activate an unused invitation';
+      END IF;
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF auth_flow IS NOT NULL OR auth_staff_id IS NOT NULL THEN
+    RAISE insufficient_privilege USING MESSAGE='Credential marker is invalid for account management';
+  END IF;
+  SELECT * INTO caller FROM admin_staff WHERE id=balgh_admin_actor_id() AND status='active';
+  IF caller.id IS NULL OR caller.role NOT IN ('owner','staff') THEN
+    RAISE insufficient_privilege USING MESSAGE='An active administrator or delegated employee is required';
+  END IF;
+  IF TG_OP='INSERT' THEN
+    IF NOT ('addStaff'=ANY(caller.permissions)) OR NEW.role='owner' OR NEW.status<>'invited'
+      OR NEW.password_hash IS NOT NULL OR NEW.totp_secret IS NOT NULL OR NEW.last_step<>-1
+      OR (cardinality(NEW.permissions)>0 AND NOT ('managePermissions'=ANY(caller.permissions))) THEN
+      RAISE insufficient_privilege USING MESSAGE='This staff invitation is not authorized';
+    END IF;
+    IF NEW.role IN ('authority','volunteer') AND NOT EXISTS (
+      SELECT 1 FROM admin_organizations o WHERE o.id=NEW.organization_id AND o.type=NEW.role
+        AND o.status='active' AND o.synthetic AND coalesce(length(trim(o.approved_evidence)),0)>0
+        AND NEW.areas <@ o.areas AND NEW.categories <@ o.categories
+    ) THEN
+      RAISE insufficient_privilege USING MESSAGE='Invitation requires an approved synthetic organization and scope';
+    END IF;
+  ELSE
+    IF NOT ('managePermissions'=ANY(caller.permissions)) OR OLD.role='owner'
+      OR (NEW.id,NEW.username,NEW.name,NEW.role,NEW.organization_id,NEW.password_hash,NEW.totp_secret,NEW.last_step)
+        IS DISTINCT FROM
+        (OLD.id,OLD.username,OLD.name,OLD.role,OLD.organization_id,OLD.password_hash,OLD.totp_secret,OLD.last_step)
+      OR (OLD.status='invited' AND NEW.status='active')
+      OR (OLD.status<>'invited' AND NEW.status='invited') THEN
+      RAISE insufficient_privilege USING MESSAGE='This staff access change is not authorized';
+    END IF;
+    IF NEW.role IN ('authority','volunteer') AND
+      (NEW.areas,NEW.categories) IS DISTINCT FROM (OLD.areas,OLD.categories) AND NOT EXISTS (
+        SELECT 1 FROM admin_organizations o WHERE o.id=NEW.organization_id AND o.type=NEW.role
+        AND o.status='active' AND o.synthetic AND coalesce(length(trim(o.approved_evidence)),0)>0
+        AND NEW.areas <@ o.areas AND NEW.categories <@ o.categories
+      ) THEN
+      RAISE insufficient_privilege USING MESSAGE='Staff access must stay in the approved synthetic organization scope';
+    END IF;
+  END IF;
+
+  IF caller.role<>'owner' AND (
+    NEW.role<>'staff' OR NEW.id=caller.id OR NOT (NEW.permissions <@ caller.permissions)
+    OR NOT (NEW.areas <@ caller.areas) OR NOT (NEW.categories <@ caller.categories)
+  ) THEN
+    RAISE insufficient_privilege USING MESSAGE='A delegate cannot grant access outside their scope';
+  END IF;
+  IF caller.role<>'owner' AND TG_OP='UPDATE' THEN
+    IF NOT (OLD.permissions <@ caller.permissions)
+      OR NOT (OLD.areas <@ caller.areas) OR NOT (OLD.categories <@ caller.categories) THEN
+      RAISE insufficient_privilege USING MESSAGE='A delegate cannot modify access outside their scope';
+    END IF;
+  END IF;
+  RETURN NEW;
+END
+$;
+CREATE TRIGGER admin_staff_write_guard BEFORE INSERT OR UPDATE ON admin_staff
+  FOR EACH ROW EXECUTE FUNCTION balgh_admin_staff_write_check();
+
 ALTER TABLE admin_organizations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin_organizations FORCE ROW LEVEL SECURITY;
 CREATE POLICY balgh_org_stage_read ON admin_organizations FOR SELECT USING (synthetic);
@@ -294,7 +387,9 @@ CREATE POLICY balgh_events_create ON admin_events FOR INSERT WITH CHECK (true);
 REVOKE ALL ON admin_staff,admin_organizations,admin_invites,admin_sessions,admin_attempts,
   admin_reports,admin_gps,admin_photos,admin_messages,admin_events FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO balgh_admin_runtime;
-GRANT SELECT,INSERT,UPDATE ON admin_staff,admin_invites TO balgh_admin_runtime;
+GRANT SELECT,INSERT ON admin_staff TO balgh_admin_runtime;
+GRANT UPDATE (status,permissions,areas,categories,password_hash,totp_secret,last_step) ON admin_staff TO balgh_admin_runtime;
+GRANT SELECT,INSERT,UPDATE ON admin_invites TO balgh_admin_runtime;
 GRANT SELECT,INSERT ON admin_organizations TO balgh_admin_runtime;
 GRANT SELECT,INSERT,DELETE ON admin_sessions TO balgh_admin_runtime;
 GRANT SELECT,INSERT,UPDATE,DELETE ON admin_attempts TO balgh_admin_runtime;
