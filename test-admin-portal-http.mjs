@@ -323,7 +323,8 @@ test('isolated HTTP authorization, public tracking and administrative audit',{sk
     assert.equal((await c.query('SELECT count(*)::int AS n FROM admin_reports')).rows[0].n,1);
     assert.equal((await c.query('SELECT count(*)::int AS n FROM admin_gps')).rows[0].n,0);
     assert.equal((await c.query("SELECT count(*)::int AS n FROM admin_messages WHERE kind='internal'")).rows[0].n,0);
-    assert.equal((await c.query("SELECT count(*)::int AS n FROM admin_photos WHERE kind='before' OR shared=false")).rows[0].n,0);
+    assert.equal((await c.query("SELECT count(*)::int AS n FROM admin_photos WHERE NOT reporter_owned AND (kind='before' OR shared=false)")).rows[0].n,0);
+    assert.deepEqual((await c.query("SELECT id FROM admin_photos WHERE kind='before'")).rows.map(x=>x.id),[pendingBefore.id]);
     await c.query('ROLLBACK');
    } finally {c.release();}
   }finally{await restricted.end();}
