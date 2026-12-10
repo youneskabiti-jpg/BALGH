@@ -136,7 +136,8 @@ test('isolated HTTP authorization, public tracking and administrative audit',{sk
   assert.match(binary.headers.get('content-type')??'',/^image\/png/i);
   assert.match(binary.headers.get('cache-control')??'',/no-store/i);
   status(await get({},file),401,403,404);
-  status(await post({},'/api/tracking/photos/'+pendingBefore.id,tracking),401,403,404);
+  status(await post({},'/api/tracking/photos/'+pendingBefore.id,tracking),200);
+  status(await post({},'/api/tracking/photos/'+pendingBefore.id,{...tracking,code:issueToken()}),401,403,404);
   status(await act(owner,'reply',{text:'Invalid csrf body'},{csrf:false}),403);
 
   // Invite and activate a genuine scoped staff account through the public enrollment flow.
@@ -246,7 +247,7 @@ test('isolated HTTP authorization, public tracking and administrative audit',{sk
   withoutKeys(publicAfter,['gps','lat','lon','location','tracking_digest','trackingcode','internal','before','assignedto']);
   assert.ok(containsDeep(publicAfter,reply));
   assert.ok(!containsDeep(publicAfter,note));
-  assert.ok(!containsDeep(publicAfter,pendingBefore.id));
+  assert.ok(containsDeep(publicAfter,pendingBefore.id));
   assert.ok(!containsDeep(publicAfter,hidden.id));
   assert.ok(containsDeep(publicAfter,shared.id));
   status(await post({},'/api/tracking/photos/'+shared.id,tracking),200);
