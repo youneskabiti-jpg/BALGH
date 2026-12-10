@@ -225,8 +225,18 @@ test('isolated HTTP authorization, public tracking and administrative audit',{sk
   assert.equal((await detail(owner)).status,'closed');
   status(await act(owner,'reply',{text:'closed must not be mutable'}),400,403,409,422);
 
+  const adder=await fixtureUser('staff-adder',['addStaff']);
+  status(await post(adder,invitePath,{...scope,name:'Denied grant through invite',username:'demo-add-invalid'}),403,404);
+  const delegated=status(await post(adder,invitePath,{role:'staff',name:'Synthetic extra invite',username:'demo-delegated',
+   areas:[],categories:[],permissions:[]}),200,201);
+  assert.match(delegated.token,/^[A-Za-z0-9_-]{43}$/);
   const accessPath=adminPath+'/staff/'+helperId+'/access';
-  status(await post(owner,accessPath,{status:'suspended',areas:['liwa'],categories:['roads'],permissions:['viewReports']}),200,201);
+  status(await post(adder,accessPath,{status:'suspended',areas:['liwa'],categories:['roads'],permissions:['viewReports']}),403,404);
+  const manager=await fixtureUser('permission-manager',['managePermissions']);
+  status(await post(manager,invitePath,{role:'staff',name:'Denied staff',username:'demo-no-add',
+   areas:[],categories:[],permissions:[]}),403,404);
+  status(await post(manager,accessPath,{status:'active',areas:['liwa'],categories:['roads'],permissions:['viewReports','viewExactGps']}),403,404);
+  status(await post(manager,accessPath,{status:'suspended',areas:['liwa'],categories:['roads'],permissions:['viewReports']}),200,201);
   const disabled=await get(helper,adminPath+'/reports');status(disabled,401,403);
   const events=status(await get(owner,adminPath+'/audit'),200).events;
   assert.ok(Array.isArray(events)&&events.length>=12);
