@@ -1,0 +1,26 @@
+name: BALGH hosted recurrence smoke
+on:
+  push:
+    branches: [balgh-recurrence-hosted-proof]
+permissions:
+  contents: read
+jobs:
+  https:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Read-only synthetic demo and unrestricted API denial
+        env:
+          STAGING_ORIGIN: https://postgres-staging-d9fa937c.up.railway.app
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --max-time 25 "$STAGING_ORIGIN/health" |
+            jq -e '.ok and .syntheticOnly and .environment=="admin-staging" and .database=="postgresql"'
+          curl --fail --silent --show-error --max-time 25 "$STAGING_ORIGIN/admin.js" > /tmp/balgh-admin.js
+          grep -Fq 'Did the issue return?' /tmp/balgh-admin.js
+          grep -Fq 'Issue returned: reopen report' /tmp/balgh-admin.js
+          grep -Fq 'Show password' /tmp/balgh-admin.js
+          test "$(curl --silent --show-error --max-time 25 -o /dev/null -w '%{http_code}' "$STAGING_ORIGIN/api/admin/followups")" = 401
+          test "$(curl --silent --show-error --max-time 25 -o /dev/null -w '%{http_code}' "$STAGING_ORIGIN/preview")" = 200
+          test "$(curl --silent --show-error --max-time 25 -o /dev/null -w '%{http_code}' "$STAGING_ORIGIN/track")" = 200
+          echo "Hosted candidate contains recurrence and protected access; open synthetic preview and guest tracking still return HTTP 200."
