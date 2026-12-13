@@ -32,12 +32,13 @@ for (const [field, value, code] of [
 }
 
 const fixture = process.env.BALGH_PREFLIGHT_TEST_PORT;
-test('disposable PostgreSQL 16: rejects missing policies and unencrypted sessions, accepts correct boundary', { skip: !fixture }, async () => {
+test('disposable PostgreSQL 16: production storage migrates once and stays locked', { skip: !fixture }, async () => {
   const ca = await readFile(process.env.BALGH_PREFLIGHT_TEST_CA, 'utf8');
+  const migration = await readFile(new URL('./001-locked-report-storage.sql', import.meta.url), 'utf8');
   const base = { host: 'localhost', port: Number(fixture), database: 'balgh_admin_production' };
   const clients = [];
-  async function connect(user, ssl) {
-    const c = new Client({ ...base, user, ssl });
+  async function connect(user, ssl, database = base.database) {
+    const c = new Client({ ...base, database, user, ssl });
     clients.push(c);
     await c.connect();
     return c;
@@ -45,24 +46,36 @@ test('disposable PostgreSQL 16: rejects missing policies and unencrypted session
   try {
     const admin = await connect('postgres', false);
     await admin.query("CREATE ROLE balgh_production_runtime LOGIN NOINHERIT");
-    const c = await connect('balgh_production_runtime', { ca, rejectUnauthorized: true });
+    await admin.query("CREATE ROLE balgh_production_schema_owner LOGIN NOINHERIT");
+    await admin.query("ALTER DATABASE balgh_admin_production OWNER TO balgh_production_schema_owner");
+    await admin.query("REVOKE TEMPORARY ON DATABASE balgh_admin_production FROM PUBLIC");
+    const owner = await connect('balgh_production_schema_owner', { ca, rejectUnauthorized: true });
+    const runtime = await connect('balgh_production_runtime', { ca, rejectUnauthorized: true });
     const plaintext = await connect('balgh_production_runtime', false);
+    const wrongTarget = await connect('balgh_production_schema_owner', false, 'postgres');
+    await assert.rejects(wrongTarget.query(migration), /fresh dedicated BALGH production database/);
+    await wrongTarget.query('ROLLBACK');
+    await assert.rejects(admin.query(migration), /fresh dedicated BALGH production database/);
+    await admin.query('ROLLBACK');
     await assert.rejects(inspectDatabase(admin), /DATABASE_IDENTITY_MISMATCH/);
     await assert.rejects(inspectDatabase(plaintext), /DATABASE_TLS_REQUIRED/);
-    await assert.rejects(inspectDatabase(c), /DATABASE_ROW_POLICIES_NOT_READY/);
-    for (const t of ['admin_reports', 'admin_gps', 'admin_photos', 'admin_messages']) {
-      await admin.query('CREATE TABLE ' + t + '(fixture integer)');
-      await admin.query('ALTER TABLE ' + t + ' ENABLE ROW LEVEL SECURITY');
-      await admin.query('ALTER TABLE ' + t + ' FORCE ROW LEVEL SECURITY');
-      await admin.query('CREATE POLICY fixture_no_rows ON ' + t + ' USING (false)');
+    await assert.rejects(inspectDatabase(runtime), /DATABASE_ROW_POLICIES_NOT_READY/);
+
+    await owner.query(migration);
+    await assert.rejects(owner.query(migration), /fresh dedicated BALGH production database/);
+    await owner.query('ROLLBACK');
+    assert.deepEqual(await inspectDatabase(runtime), { databaseBoundary: 'passed', guardedTables: 4, intake: 'closed', portalLive: false });
+    for (const table of ['admin_reports', 'admin_gps', 'admin_photos', 'admin_messages']) {
+      assert.equal((await admin.query('SELECT count(*)::int AS n FROM public.' + table)).rows[0].n, 0);
+      assert.equal((await admin.query('SELECT has_table_privilege($1,$2,$3) AS granted',
+        ['balgh_production_runtime', 'public.' + table, 'SELECT,INSERT,UPDATE,DELETE'])).rows[0].granted, false);
     }
-    assert.deepEqual(await inspectDatabase(c), { databaseBoundary: 'passed', guardedTables: 4, intake: 'closed', portalLive: false });
-    await admin.query('GRANT CREATE ON SCHEMA public TO balgh_production_runtime');
-    await assert.rejects(inspectDatabase(c), /DATABASE_ROLE_TOO_BROAD/);
-    await admin.query('REVOKE CREATE ON SCHEMA public FROM balgh_production_runtime');
+    await owner.query('GRANT CREATE ON SCHEMA public TO balgh_production_runtime');
+    await assert.rejects(inspectDatabase(runtime), /DATABASE_ROLE_TOO_BROAD/);
+    await owner.query('REVOKE CREATE ON SCHEMA public FROM balgh_production_runtime');
     await admin.query('CREATE ROLE fixture_group; GRANT fixture_group TO balgh_production_runtime');
-    await assert.rejects(inspectDatabase(c), /DATABASE_ROLE_TOO_BROAD/);
-    assert.deepEqual((await c.query('SELECT 1 AS ok')).rows, [{ ok: 1 }], 'transaction ends on rejection');
+    await assert.rejects(inspectDatabase(runtime), /DATABASE_ROLE_TOO_BROAD/);
+    assert.deepEqual((await runtime.query('SELECT 1 AS ok')).rows, [{ ok: 1 }], 'transaction ends on rejection');
   } finally {
     await Promise.allSettled(clients.map(c => c.end()));
   }
