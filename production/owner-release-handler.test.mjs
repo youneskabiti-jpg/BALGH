@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { createHmac, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import pg from 'pg';
 import { createServer } from 'node:https';
 import { chromium } from 'playwright';
 import { makeOwnerReleaseHandler } from './owner-release-handler.mjs';
 import { inspectDatabase } from './preflight.mjs';
+import { assertEnrollmentRole, releaseSettings } from './owner-release-server.mjs';
 import { makeOwnerAuth, newOwnerEnrollmentSecret } from './owner-auth.mjs';
 import { makeBrowserActivation, ownerVoucherDigest } from './browser-owner-activation.mjs';
 const {Pool}=pg;
@@ -46,6 +47,8 @@ test('Arabic mobile viewport enrolls owner through browser; disposable TLS datab
     await owner.query(migration1);
     await owner.query(migration2);
     await owner.query(await readFile(new URL('003-browser-owner-voucher.sql',codebase),'utf8'));
+    await assertEnrollmentRole(enrollment);
+    await assert.rejects(assertEnrollmentRole(authPool));
     const secret=newOwnerEnrollmentSecret();
     const inStep=Date.now()%30000;
     if(inStep>26000) await new Promise(resolve=>setTimeout(resolve,30000-inStep+100));
@@ -81,22 +84,29 @@ test('Arabic mobile viewport enrolls owner through browser; disposable TLS datab
       assert.equal((await page.goto(origin+'/health')).status(),200);
       assert.equal(await page.locator('body').textContent(),'{"ok":true,"intake":"closed","mode":"initial-owner-only"}');
       assert.equal((await page.request.post(origin+'/api/records',{data:{title:'fixture'}})).status(),404);
-      handler=makeOwnerReleaseHandler({origin,auth,checkReady,activate:open,activationEnabled:true});
-      await page.goto('about:blank');
-      await page.goto(origin+'/owner/activate#key='+ticket);
-      const seedElement=page.locator('#seed');
+      const gatePass=randomBytes(32).toString('base64url');
+      const enrollmentPassDigest=createHash('sha256').update('balgh-enrollment-perimeter-v1\0').update(gatePass).digest('hex');
+      handler=makeOwnerReleaseHandler({origin,auth,checkReady,activate:open,activationEnabled:true,enrollmentPassDigest});
+      assert.equal((await page.request.get(origin+'/owner/activate')).status(),401);
+      const enrolledPage=await browser.newPage({ignoreHTTPSErrors:true,viewport:{width:390,height:844},isMobile:true,hasTouch:true,
+        httpCredentials:{username:'enroll',password:gatePass,origin}});
+      await enrolledPage.goto(origin+'/owner/activate#key='+ticket);
+      const seedElement=enrolledPage.locator('#seed');
       await seedElement.waitFor();
       const browserSeed=(await seedElement.textContent()).trim();
       assert.match(browserSeed,/^[A-Z2-7]{32}$/);
-      assert.ok(!page.url().includes(ticket));
-      await page.getByLabel('اسم المستخدم').fill(username);
-      await page.getByLabel('كلمة مرور جديدة').fill(password);
-      await page.getByLabel('رمز تطبيق التحقق',{exact:true}).fill(totp(browserSeed,step-1));
-      const saved=page.waitForResponse(x=>x.url()===origin+'/owner/activate'&&x.request().method()==='POST');
-      await page.getByRole('button',{name:'تفعيل حسابي'}).click();
+      assert.ok(!enrolledPage.url().includes(ticket));
+      await enrolledPage.getByLabel('اسم المستخدم').fill(username);
+      await enrolledPage.getByLabel('كلمة مرور جديدة').fill(password);
+      await enrolledPage.getByLabel('رمز تطبيق التحقق',{exact:true}).fill(totp(browserSeed,step-1));
+      const saved=enrolledPage.waitForResponse(x=>x.url()===origin+'/owner/activate'&&x.request().method()==='POST');
+      await enrolledPage.getByRole('button',{name:'تفعيل حسابي'}).click();
       assert.equal((await saved).status(),200);
-      await page.getByText('تم تفعيل حسابك.',{exact:false}).waitFor();
+      await enrolledPage.getByText('تم تفعيل حسابك.',{exact:false}).waitFor();
       assert.equal((await seedElement.textContent()).trim(),'');
+      await enrolledPage.close();
+      handler=makeOwnerReleaseHandler({origin,auth,checkReady,activate:open});
+      assert.equal((await page.request.get(origin+'/owner/activate')).status(),404);
       await page.goto(origin+'/owner');
       assert.equal(page.url(),origin+'/owner/login');
       await page.locator('[name=username]').fill(username);
@@ -124,4 +134,26 @@ test('Arabic mobile viewport enrolls owner through browser; disposable TLS datab
     `);
     assert.deepEqual(rights,{identity:false,voucher:false,reports:false});
   } finally { await Promise.allSettled(pools.map(p=>p.end())); }
+});
+
+test('owner runtime config denies incomplete identity and never enables enrollment by default',()=>{
+  const proj='00000000-0000-0000-0000-000000000001', envId='00000000-0000-0000-0000-000000000002',
+    service='00000000-0000-0000-0000-000000000003';
+  const dbPass=randomBytes(32).toString('base64url'), authPass=randomBytes(32).toString('base64url');
+  const env={BALGH_PRODUCTION_MODE:'locked',BALGH_PRODUCTION_INTAKE:'closed',
+    BALGH_EXPECTED_PROJECT_ID:proj,RAILWAY_PROJECT_ID:proj,
+    BALGH_EXPECTED_ENVIRONMENT_ID:envId,RAILWAY_ENVIRONMENT_ID:envId,
+    BALGH_EXPECTED_SERVICE_ID:service,RAILWAY_SERVICE_ID:service,
+    BALGH_PRODUCTION_ORIGIN:'https://balgh.fixture.example',
+    BALGH_PRODUCTION_DATABASE_PRIVATE_HOST:'postgres.railway.internal',
+    BALGH_PRODUCTION_DATABASE_URL:'postgres://balgh_production_runtime:'+dbPass+'@postgres.railway.internal/balgh_admin_production',
+    BALGH_PRODUCTION_DATABASE_CA:'-----BEGIN CERTIFICATE-----',
+    BALGH_PRODUCTION_OWNER_DB_PASSWORD:authPass,BALGH_PRODUCTION_OWNER_KEY:randomBytes(32).toString('base64url')};
+  assert.equal(releaseSettings(env).activationEnabled,false);
+  assert.throws(()=>releaseSettings({...env,RAILWAY_SERVICE_ID:proj}));
+  assert.throws(()=>releaseSettings({...env,BALGH_PRODUCTION_OWNER_DB_PASSWORD:dbPass}));
+  assert.throws(()=>releaseSettings({...env,BALGH_PRODUCTION_INTAKE:'open'}));
+  const pending={...env,BALGH_PRODUCTION_BROWSER_ENROLLMENT:'on',BALGH_PRODUCTION_ENROLL_DB_PASSWORD:randomBytes(32).toString('base64url')};
+  assert.throws(()=>releaseSettings(pending));
+  assert.equal(releaseSettings({...pending,BALGH_PRODUCTION_ENROLL_ACCESS_DIGEST:randomBytes(32).toString('hex')}).activationEnabled,true);
 });
