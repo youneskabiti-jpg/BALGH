@@ -13,6 +13,7 @@ mkdir "$d/production"
 cp "$ref/admin-access.mjs" "$d/"
 cp "$ref/production/001-locked-report-storage.sql" "$d/production/"
 cp "$ref"/production/{report-write.mjs,private-report-ui.test.mjs,report-envelope.mjs,private-report-http.mjs,private-report.html,private-report-ui.mjs} "$d/production/"
+ln -s "$ref/production/raster" "$d/production/raster"
 ln -s "$ref/node_modules" "$d/node_modules"
 "$pg_home/bin/initdb" -U postgres -A trust --no-locale --encoding=UTF8 -D "$d/data" >/dev/null
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=localhost' -addext 'subjectAltName=DNS:localhost' -keyout "$d/key.pem" -out "$d/cert.pem" 2>/dev/null
