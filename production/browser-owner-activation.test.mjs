@@ -1,0 +1,75 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { createHmac, randomBytes } from 'node:crypto';
+import pg from 'pg';
+import { makeOwnerAuth, newOwnerEnrollmentSecret } from './owner-auth.mjs';
+import { makeBrowserActivation, ownerVoucherDigest } from './browser-owner-activation.mjs';
+const {Pool}=pg;
+const key=randomBytes(32).toString('base64url');
+function totp(secret, step) {
+  const b32='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits=0,v=0; const bytes=[];
+  for(const ch of secret){
+    v=(v<<5)|b32.indexOf(ch);bits+=5;
+    if(bits>=8){bits-=8;bytes.push((v>>>bits)&255);}
+  }
+  const msg=Buffer.alloc(8);msg.writeBigUInt64BE(BigInt(step));
+  const mac=createHmac('sha1',Buffer.from(bytes)).update(msg).digest();
+  return String((mac.readUInt32BE(mac.at(-1)&15)&0x7fffffff)%1000000).padStart(6,'0');
+}
+test('restricted browser voucher on disposable TLS PostgreSQL expires, redeems once and activates MFA', async()=>{
+  const ca=await readFile(process.env.BALGH_OWNER_TEST_CA,'utf8');
+  const base={host:'localhost',port:Number(process.env.BALGH_OWNER_TEST_PORT),
+    database:'balgh_admin_production',ssl:{ca,rejectUnauthorized:true}};
+  const pools=[];
+  const spawn=(user,more={})=>{const pool=new Pool({...base,user,...more});pools.push(pool);return pool;};
+  try {
+    const initial=spawn('postgres',{database:'postgres'});
+    await initial.query('CREATE ROLE balgh_production_schema_owner LOGIN NOINHERIT');
+    await initial.query('CREATE ROLE balgh_production_runtime LOGIN NOINHERIT');
+    await initial.query('CREATE ROLE balgh_production_owner_auth LOGIN NOINHERIT');
+    await initial.query('CREATE ROLE balgh_production_owner_enroll LOGIN NOINHERIT');
+    await initial.query('CREATE DATABASE balgh_admin_production OWNER balgh_production_schema_owner');
+    const owner=spawn('balgh_production_schema_owner');
+    const authPool=spawn('balgh_production_owner_auth');
+    const enrollment=spawn('balgh_production_owner_enroll');
+    const superPool=spawn('postgres');
+    const auth=makeOwnerAuth(authPool,key);
+    const codebase=new URL('.',import.meta.url);
+    const migration1=await readFile(new URL('001-locked-report-storage.sql',codebase),'utf8');
+    const migration2=await readFile(new URL('002-owner-identity.sql',codebase),'utf8');
+    await owner.query(migration1);
+    await owner.query(migration2);
+    await owner.query(await readFile(new URL('003-browser-owner-voucher.sql',codebase),'utf8'));
+    const secret=newOwnerEnrollmentSecret();
+    const inStep=Date.now()%30000;
+    if(inStep>26000) await new Promise(resolve=>setTimeout(resolve,30000-inStep+100));
+    const step=Math.floor(Date.now()/30000);
+    const username='fixture-owner',password='not-a-real-password-fixture';
+    const ticket=randomBytes(32).toString('base64url'), digest=ownerVoucherDigest(ticket);
+    const input={ticket,username,password,secret,code:totp(secret,step-1)};
+    const open=makeBrowserActivation({pool:enrollment,key,allow:true});
+    const closed=makeBrowserActivation({pool:enrollment,key});
+    await owner.query(`INSERT INTO balgh_owner.voucher(digest,issued_at,expires_at)
+      VALUES($1,clock_timestamp()-interval '2 minutes',clock_timestamp()-interval '1 minute')`,[digest]);
+    assert.equal(await open(input),false);
+    await owner.query("UPDATE balgh_owner.voucher SET issued_at=clock_timestamp(), expires_at=clock_timestamp()+interval '5 minutes'");
+    assert.equal(await closed(input),false);
+    assert.equal(await makeBrowserActivation({pool:authPool,key,allow:true})(input),false);
+    assert.equal(await open({...input,code:'invalid'}),false);
+    assert.equal((await Promise.all([open(input),open(input)])).filter(Boolean).length,1);
+    assert.equal(await open(input),false);
+    assert.equal((await superPool.query('SELECT count(*)::int AS n FROM balgh_owner.identity')).rows[0].n,1);
+    const {rows:[stored]}=await superPool.query('SELECT digest,redeemed_at FROM balgh_owner.voucher');
+    assert.notEqual(stored.digest,ticket);assert.ok(stored.redeemed_at);
+    const {rows:[rights]}=await superPool.query(`
+      SELECT has_table_privilege('balgh_production_owner_enroll','balgh_owner.identity','SELECT,INSERT,UPDATE') AS identity,
+        has_table_privilege('balgh_production_owner_enroll','balgh_owner.voucher','SELECT,INSERT,UPDATE') AS voucher,
+        has_table_privilege('balgh_production_owner_enroll','public.admin_reports','SELECT,INSERT,UPDATE') AS reports
+    `);
+    assert.deepEqual(rights,{identity:false,voucher:false,reports:false});
+    const signed=await auth.signIn({username,password,code:totp(secret,step)});
+    assert.ok(signed);assert.deepEqual(await auth.session(signed.token),{username,role:'owner'});
+  } finally { await Promise.allSettled(pools.map(p=>p.end())); }
+});
