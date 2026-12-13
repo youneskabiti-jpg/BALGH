@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>بلاغ بيئي | بلّغ</title>
+<h1>بلّغ عن مشكلة بيئية</h1>
+<p>واجهة خاصة للمراجعة. لا ترسل معلومات شخصية أو صور أشخاص.</p>
+<form id="report">
+<p><label>العنوان <input name="title" maxlength="120" required></label></p>
+<p><label>وصف اختياري <textarea name="description" maxlength="1500"></textarea></label></p>
+<p><label>المنطقة <input name="area" maxlength="100" required></label></p>
+<p><label>الفئة <select name="category"><option value="نظافة">نظافة</option><option value="نفايات">نفايات</option><option value="أخرى">أخرى</option></select></label></p>
+<p><label><input name="consentToProcess" type="checkbox" required> أوافق على حفظ البلاغ لمراجعته</label></p>
+<p><label><input name="consentToLocation" type="checkbox"> أوافق على تضمين موقعي الدقيق إن أضفته</label>
+<button id="locate" type="button">إضافة الموقع</button> <output id="gps-state"></output></p>
+<p><label><input name="consentToPhoto" type="checkbox"> أوافق على تضمين الصورة إن اخترتها</label>
+<label>صورة اختيارية <input name="photo" type="file" accept="image/jpeg,image/png,image/webp"></label></p>
+<button id="send" type="submit">إرسال البلاغ</button>
+<p><output id="result" aria-live="polite"></output></p>
+</form>
+<script type="module" src="/report-ui.mjs"></script>
+</html>
