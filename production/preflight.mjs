@@ -63,13 +63,21 @@ export async function inspectDatabase(client) {
         ) AS role_ok,
         EXISTS (SELECT 1 FROM pg_catalog.pg_stat_ssl WHERE pid = pg_backend_pid() AND ssl) AS tls_ok,
         NOT pg_catalog.has_database_privilege(current_user, current_database(), 'CREATE')
+          AND NOT pg_catalog.has_database_privilege(current_user, current_database(), 'TEMPORARY')
           AND NOT pg_catalog.has_schema_privilege(current_user, 'public', 'CREATE') AS ddl_denied,
         (SELECT count(*)::int FROM pg_catalog.pg_class c
          JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
          WHERE n.nspname = 'public' AND c.relname::text = ANY($3::text[])
            AND c.relkind = 'r' AND c.relrowsecurity AND c.relforcerowsecurity
            AND c.relowner <> (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = current_user)
-           AND EXISTS (SELECT 1 FROM pg_catalog.pg_policy p WHERE p.polrelid = c.oid)
+           AND NOT pg_catalog.has_table_privilege(current_user, c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+           AND EXISTS (
+             SELECT 1 FROM pg_catalog.pg_policy p WHERE p.polrelid = c.oid
+               AND p.polname = 'locked_all' AND NOT p.polpermissive
+               AND p.polcmd = '*' AND p.polroles = ARRAY[0::oid]
+               AND pg_catalog.pg_get_expr(p.polqual,p.polrelid) = 'false'
+               AND pg_catalog.pg_get_expr(p.polwithcheck,p.polrelid) = 'false'
+           )
         ) AS guarded_tables`, [database, role, protectedTables]);
     if (!facts?.identity_ok) fail('DATABASE_IDENTITY_MISMATCH');
     if (!facts.role_ok || !facts.ddl_denied) fail('DATABASE_ROLE_TOO_BROAD');
