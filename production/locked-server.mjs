@@ -39,7 +39,7 @@ export function productionHandler({ origin, auth, checkReady }) {
     res.setHeader('content-security-policy',"default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
     res.setHeader('strict-transport-security','max-age=31536000');
     res.setHeader('x-content-type-options','nosniff');
-    res.setHeader('referrer-policy','no-referrer');
+    res.setHeader('referrer-policy','same-origin');
     res.setHeader('permissions-policy','geolocation=(), camera=(), microphone=()');
     const exactHealth=req.method==='GET'&&req.url==='/health';
     if (req.headers.host!==host&&!(exactHealth&&req.headers.host==='healthcheck.railway.app'))
