@@ -7,7 +7,8 @@ import { readConfig, inspectDatabase } from './preflight.mjs';
 const config = {
   BALGH_PRODUCTION_MODE: 'locked', BALGH_PRODUCTION_INTAKE: 'closed',
   BALGH_PRODUCTION_ORIGIN: 'https://balgh.example.org',
-  BALGH_PRODUCTION_DATABASE_URL: 'postgresql://balgh_production_runtime:fixture@balgh-production-db.railway.internal/balgh_admin_production',
+  BALGH_PRODUCTION_DATABASE_URL: 'postgresql://balgh_production_runtime:fixture@postgres.railway.internal/balgh_admin_production',
+  BALGH_PRODUCTION_DATABASE_PRIVATE_HOST: 'postgres.railway.internal',
   BALGH_PRODUCTION_DATABASE_CA: '-----BEGIN CERTIFICATE----- (fixture)',
 };
 for (const k of ['PROJECT', 'ENVIRONMENT', 'SERVICE']) {
@@ -15,7 +16,7 @@ for (const k of ['PROJECT', 'ENVIRONMENT', 'SERVICE']) {
 }
 test('expected service builds a CA-verified private configuration', () => {
   const r = readConfig(config);
-  assert.equal(r.host, 'balgh-production-db.railway.internal');
+  assert.equal(r.host, 'postgres.railway.internal');
   assert.equal(r.ssl.rejectUnauthorized, true);
 });
 for (const [field, value, code] of [
@@ -24,6 +25,8 @@ for (const [field, value, code] of [
   ['BALGH_PRODUCTION_ORIGIN', 'https://balgh-preview.example.org', 'INVALID_PRODUCTION_ORIGIN'],
   ['BALGH_PRODUCTION_ORIGIN', 'http://balgh.example.org', 'INVALID_PRODUCTION_ORIGIN'],
   ['BALGH_PRODUCTION_DATABASE_URL', 'postgresql://balgh_admin_runtime:x@balgh-admin-db.railway.internal/balgh_admin_staging', 'INVALID_PRODUCTION_DATABASE'],
+  ['BALGH_PRODUCTION_DATABASE_PRIVATE_HOST', 'app.proxy.rlwy.net', 'PRODUCTION_DATABASE_PRIVATE_HOST_REQUIRED'],
+  ['BALGH_PRODUCTION_DATABASE_PRIVATE_HOST', 'different.railway.internal', 'INVALID_PRODUCTION_DATABASE'],
   ['BALGH_PRODUCTION_DATABASE_CA', '', 'PRODUCTION_DATABASE_CA_REQUIRED'],
 ]) {
   test('refuses unsuitable ' + field + ' (' + code + ')', () => {
