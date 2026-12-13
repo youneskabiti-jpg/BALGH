@@ -1,0 +1,12 @@
+# BALGH owner-only release. No report intake, report reads, or legacy server are included.
+FROM node:24-bookworm-slim
+WORKDIR /srv/balgh
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
+COPY admin-access.mjs ./
+COPY production/preflight.mjs production/owner-auth.mjs production/locked-server.mjs production/owner-login.html ./production/
+COPY production/owner-release-entry.mjs production/owner-release-server.mjs production/owner-release-handler.mjs ./production/
+COPY production/browser-owner-activation.mjs production/browser-activate-http.mjs production/browser-activate-ui.mjs production/browser-activate.html ./production/
+ENV NODE_ENV=production
+USER node
+CMD ["node", "production/owner-release-entry.mjs"]
