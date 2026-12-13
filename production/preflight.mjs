@@ -31,9 +31,13 @@ export function readConfig(env) {
       origin.hostname.endsWith('.test') || /(^|[.-])(stage|staging|preview|demo)([.-]|$)/i.test(origin.hostname))
     fail('INVALID_PRODUCTION_ORIGIN');
 
-  // Require a dedicated private service, distinct from all existing BALGH staging services.
+  // Pin the exact private host confirmed separately in the approved Railway production inventory.
+  // Never fall back to a public proxy, an inferred service name or the synthetic database.
+  const privateHost = env.BALGH_PRODUCTION_DATABASE_PRIVATE_HOST;
+  if (typeof privateHost !== 'string' || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.railway\.internal$/.test(privateHost))
+    fail('PRODUCTION_DATABASE_PRIVATE_HOST_REQUIRED');
   if (!['postgres:', 'postgresql:'].includes(db.protocol) ||
-      db.hostname !== 'balgh-production-db.railway.internal' ||
+      db.hostname !== privateHost ||
       (db.port && db.port !== '5432') || db.username !== role ||
       db.pathname !== '/' + database || !db.password || db.search || db.hash)
     fail('INVALID_PRODUCTION_DATABASE');
@@ -92,7 +96,7 @@ export async function inspectDatabase(client) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const safeCodes = new Set([
     'PRODUCTION_MUST_REMAIN_LOCKED', 'PRODUCTION_SERVICE_MISMATCH', 'INVALID_PRODUCTION_CONFIG',
-    'INVALID_PRODUCTION_ORIGIN', 'INVALID_PRODUCTION_DATABASE', 'PRODUCTION_DATABASE_CA_REQUIRED',
+    'INVALID_PRODUCTION_ORIGIN', 'INVALID_PRODUCTION_DATABASE', 'PRODUCTION_DATABASE_PRIVATE_HOST_REQUIRED', 'PRODUCTION_DATABASE_CA_REQUIRED',
     'DATABASE_IDENTITY_MISMATCH', 'DATABASE_ROLE_TOO_BROAD', 'DATABASE_TLS_REQUIRED',
     'DATABASE_ROW_POLICIES_NOT_READY',
   ]);
