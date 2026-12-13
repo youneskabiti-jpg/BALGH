@@ -1,0 +1,10 @@
+# Private owner-only BALGH candidate. Public intake is not included.
+FROM node:24-bookworm-slim
+WORKDIR /srv/balgh
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
+COPY admin-access.mjs ./
+COPY production/preflight.mjs production/owner-auth.mjs production/locked-server.mjs production/owner-login.html ./production/
+ENV NODE_ENV=production
+USER node
+CMD ["node", "production/locked-server.mjs"]
