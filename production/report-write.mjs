@@ -1,0 +1,77 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+
+// Internal encrypted writer only. Not a public route. The live locked migration
+// does not define or grant this identity; do not broaden it to adopt this module.
+const writeRole = 'balgh_report_writer';
+const maxPhoto = 1_050_000;
+const mimes = new Map([['image/jpeg',1],['image/png',2],['image/webp',3]]);
+const text = (value, limit, required=true) => {
+  if (typeof value !== 'string' || value.length > limit || (required && !value.trim())) throw Error('Invalid report details');
+  return value.trim();
+};
+const json = value => Buffer.from(JSON.stringify(value),'utf8');
+
+export function makeReportWriter({ pool, cipher, sanitizePhoto, enabled = false }) {
+  // Use only qualified, certificate-verified pools from trusted server configuration.
+  // Never take enabled, the validator or the pool from a request.
+  if (!pool || !cipher || typeof sanitizePhoto !== 'function') throw Error('Missing report writer dependencies');
+
+  return async function writeReport(input) {
+    if (enabled !== true) throw Error('Report intake is closed');
+    if (!input || input.consentToProcess !== true) throw Error('Report consent is required');
+    const details = {
+      title:text(input.title,120), description:text(input.description ?? '',1500,false),
+      area:text(input.area,100), category:text(input.category,80),
+    };
+    let gps, photo;
+    if (input.location !== null && input.location !== undefined) {
+      const { lat, lon } = input.location;
+      if (input.consentToLocation !== true || !Number.isFinite(lat) || Math.abs(lat)>90 ||
+          !Number.isFinite(lon) || Math.abs(lon)>180) throw Error('Valid consented location is required');
+      gps = { lat, lon };
+    }
+    const reportId = randomUUID();
+    const ref = 'BALGH-' + randomBytes(10).toString('hex').toUpperCase();
+    const binding = { reportId,rowId:reportId };
+    const sealed = cipher.seal(binding,'report',json(details));
+    const gpsSealed = gps ? cipher.seal(binding,'gps',json(gps)) : null;
+    if (input.photo !== null && input.photo !== undefined) {
+      const clean = await sanitizePhoto(input.photo);
+      if (!clean || !mimes.has(clean.mime) || !Buffer.isBuffer(clean.bytes) || clean.bytes.length<1 ||
+          clean.bytes.length>maxPhoto) throw Error('Photo could not be sanitized');
+      const photoId = randomUUID();
+      photo = {
+        photoId,
+        ...cipher.seal({reportId,rowId:photoId},'photo',Buffer.concat([Buffer.of(mimes.get(clean.mime)),clean.bytes])),
+      };
+    }
+
+    const c = await pool.connect();
+    let transaction = false, releaseError;
+    try {
+      const {rows:[r]} = await c.query(`SELECT current_database()='balgh_admin_production' AND
+         current_user=$1 AND session_user=$1 AND EXISTS (
+           SELECT 1 FROM pg_catalog.pg_roles p WHERE p.rolname=current_user AND
+             NOT(p.rolsuper OR p.rolbypassrls OR p.rolcreaterole OR p.rolcreatedb OR p.rolinherit OR p.rolreplication)
+         ) AND EXISTS (SELECT 1 FROM pg_catalog.pg_stat_ssl WHERE pid=pg_backend_pid() AND ssl) AS allowed`, [writeRole]);
+      if (!r?.allowed) throw Error('Dedicated encrypted report connection required');
+      await c.query('BEGIN');
+      transaction = true;
+      await c.query("SET LOCAL statement_timeout = '4s'");
+      await c.query('INSERT INTO public.admin_reports(id, reference, key_version, sealed_payload) VALUES ($1,$2,$3,$4)',
+        [reportId,ref,sealed.keyVersion,sealed.sealedPayload]);
+      if (gpsSealed) await c.query('INSERT INTO public.admin_gps(report_id,key_version,sealed_payload) VALUES ($1,$2,$3)',
+        [reportId,gpsSealed.keyVersion,gpsSealed.sealedPayload]);
+      if (photo) await c.query("INSERT INTO public.admin_photos(id,report_id,kind,key_version,sealed_payload) VALUES ($1,$2,'before',$3,$4)",
+        [photo.photoId,reportId,photo.keyVersion,photo.sealedPayload]);
+      await c.query('COMMIT');
+      transaction = false;
+      return { reference:ref };
+    } catch (e) {
+      if (transaction) {
+        try { await c.query('ROLLBACK'); } catch (rollbackError) { releaseError = rollbackError; }
+      }
+      throw e;
+    } finally { c.release(releaseError); }
+  };
+}
