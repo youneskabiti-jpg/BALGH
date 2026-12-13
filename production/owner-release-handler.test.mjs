@@ -1,0 +1,127 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { createHmac, randomBytes } from 'node:crypto';
+import pg from 'pg';
+import { createServer } from 'node:https';
+import { chromium } from 'playwright';
+import { makeOwnerReleaseHandler } from './owner-release-handler.mjs';
+import { inspectDatabase } from './preflight.mjs';
+import { makeOwnerAuth, newOwnerEnrollmentSecret } from './owner-auth.mjs';
+import { makeBrowserActivation, ownerVoucherDigest } from './browser-owner-activation.mjs';
+const {Pool}=pg;
+const key=randomBytes(32).toString('base64url');
+function totp(secret, step) {
+  const b32='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits=0,v=0; const bytes=[];
+  for(const ch of secret){
+    v=(v<<5)|b32.indexOf(ch);bits+=5;
+    if(bits>=8){bits-=8;bytes.push((v>>>bits)&255);}
+  }
+  const msg=Buffer.alloc(8);msg.writeBigUInt64BE(BigInt(step));
+  const mac=createHmac('sha1',Buffer.from(bytes)).update(msg).digest();
+  return String((mac.readUInt32BE(mac.at(-1)&15)&0x7fffffff)%1000000).padStart(6,'0');
+}
+test('Arabic mobile viewport enrolls owner through browser; disposable TLS database and first login', async()=>{
+  const ca=await readFile(process.env.BALGH_OWNER_TEST_CA,'utf8');
+  const base={host:'localhost',port:Number(process.env.BALGH_OWNER_TEST_PORT),
+    database:'balgh_admin_production',ssl:{ca,rejectUnauthorized:true}};
+  const pools=[];
+  const spawn=(user,more={})=>{const pool=new Pool({...base,user,...more});pools.push(pool);return pool;};
+  try {
+    const initial=spawn('postgres',{database:'postgres'});
+    await initial.query('CREATE ROLE balgh_production_schema_owner LOGIN NOINHERIT');
+    await initial.query('CREATE ROLE balgh_production_runtime LOGIN NOINHERIT');
+    await initial.query('CREATE ROLE balgh_production_owner_auth LOGIN NOINHERIT');
+    await initial.query('CREATE ROLE balgh_production_owner_enroll LOGIN NOINHERIT');
+    await initial.query('CREATE DATABASE balgh_admin_production OWNER balgh_production_schema_owner');
+    const owner=spawn('balgh_production_schema_owner');
+    const authPool=spawn('balgh_production_owner_auth');
+    const enrollment=spawn('balgh_production_owner_enroll');
+    const superPool=spawn('postgres');
+    const auth=makeOwnerAuth(authPool,key);
+    const codebase=new URL('.',import.meta.url);
+    const migration1=await readFile(new URL('001-locked-report-storage.sql',codebase),'utf8');
+    const migration2=await readFile(new URL('002-owner-identity.sql',codebase),'utf8');
+    await owner.query(migration1);
+    await owner.query(migration2);
+    await owner.query(await readFile(new URL('003-browser-owner-voucher.sql',codebase),'utf8'));
+    const secret=newOwnerEnrollmentSecret();
+    const inStep=Date.now()%30000;
+    if(inStep>26000) await new Promise(resolve=>setTimeout(resolve,30000-inStep+100));
+    const step=Math.floor(Date.now()/30000);
+    const username='fixture-owner',password='not-a-real-password-fixture';
+    const ticket=randomBytes(32).toString('base64url'), digest=ownerVoucherDigest(ticket);
+    const input={ticket,username,password,secret,code:totp(secret,step-1)};
+    const open=makeBrowserActivation({pool:enrollment,key,allow:true});
+    const closed=makeBrowserActivation({pool:enrollment,key});
+    await owner.query(`INSERT INTO balgh_owner.voucher(digest,issued_at,expires_at)
+      VALUES($1,clock_timestamp()-interval '2 minutes',clock_timestamp()-interval '1 minute')`,[digest]);
+    assert.equal(await open(input),false);
+    await owner.query("UPDATE balgh_owner.voucher SET issued_at=clock_timestamp(), expires_at=clock_timestamp()+interval '5 minutes'");
+    assert.equal(await closed(input),false);
+    assert.equal(await makeBrowserActivation({pool:authPool,key,allow:true})(input),false);
+    assert.equal(await open({...input,code:'invalid'}),false);
+    let handler;
+    const tlsKey=await readFile(process.env.BALGH_OWNER_TEST_KEY);
+    const web=createServer({key:tlsKey,cert:ca},(req,res)=>handler(req,res));
+    await new Promise(r=>web.listen(0,'127.0.0.1',r));
+    const origin='https://localhost:'+web.address().port;
+    const runtime=spawn('balgh_production_runtime');
+    const checkReady=async()=>{
+      const c=await runtime.connect();
+      try { await inspectDatabase(c); return true; } finally { c.release(); }
+    };
+    handler=makeOwnerReleaseHandler({origin,auth,checkReady,activate:open});
+    let browser;
+    try {
+      browser=await chromium.launch({executablePath:process.env.BALGH_TEST_CHROMIUM,headless:true,args:['--no-sandbox','--disable-gpu']});
+      const page=await browser.newPage({ignoreHTTPSErrors:true,viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+      assert.equal((await page.goto(origin+'/owner/activate')).status(),404);
+      assert.equal((await page.goto(origin+'/health')).status(),200);
+      assert.equal(await page.locator('body').textContent(),'{"ok":true,"intake":"closed","mode":"initial-owner-only"}');
+      assert.equal((await page.request.post(origin+'/api/records',{data:{title:'fixture'}})).status(),404);
+      handler=makeOwnerReleaseHandler({origin,auth,checkReady,activate:open,activationEnabled:true});
+      await page.goto('about:blank');
+      await page.goto(origin+'/owner/activate#key='+ticket);
+      const seedElement=page.locator('#seed');
+      await seedElement.waitFor();
+      const browserSeed=(await seedElement.textContent()).trim();
+      assert.match(browserSeed,/^[A-Z2-7]{32}$/);
+      assert.ok(!page.url().includes(ticket));
+      await page.getByLabel('اسم المستخدم').fill(username);
+      await page.getByLabel('كلمة مرور جديدة').fill(password);
+      await page.getByLabel('رمز تطبيق التحقق',{exact:true}).fill(totp(browserSeed,step-1));
+      const saved=page.waitForResponse(x=>x.url()===origin+'/owner/activate'&&x.request().method()==='POST');
+      await page.getByRole('button',{name:'تفعيل حسابي'}).click();
+      assert.equal((await saved).status(),200);
+      await page.getByText('تم تفعيل حسابك.',{exact:false}).waitFor();
+      assert.equal((await seedElement.textContent()).trim(),'');
+      await page.goto(origin+'/owner');
+      assert.equal(page.url(),origin+'/owner/login');
+      await page.locator('[name=username]').fill(username);
+      await page.locator('[name=password]').fill(password);
+      await page.locator('[name=code]').fill(totp(browserSeed,step));
+      const loginResult=page.waitForResponse(r=>r.url()===origin+'/owner/login'&&r.request().method()==='POST',{timeout:6000});
+      await page.locator('button[type=submit],button').first().click();
+      assert.equal((await loginResult).status(),303);
+      await page.waitForURL(origin+'/owner');
+      await page.getByText('تم تسجيل دخول المالك').waitFor();
+      await page.getByRole('button',{name:'خروج'}).click();
+      await page.waitForURL(origin+'/owner/login');
+    }finally {
+      await browser?.close();
+      await new Promise(r=>web.close(r));
+    }
+    assert.equal(await open(input),false);
+    assert.equal((await superPool.query('SELECT count(*)::int AS n FROM balgh_owner.identity')).rows[0].n,1);
+    const {rows:[stored]}=await superPool.query('SELECT digest,redeemed_at FROM balgh_owner.voucher');
+    assert.notEqual(stored.digest,ticket);assert.ok(stored.redeemed_at);
+    const {rows:[rights]}=await superPool.query(`
+      SELECT has_table_privilege('balgh_production_owner_enroll','balgh_owner.identity','SELECT,INSERT,UPDATE') AS identity,
+        has_table_privilege('balgh_production_owner_enroll','balgh_owner.voucher','SELECT,INSERT,UPDATE') AS voucher,
+        has_table_privilege('balgh_production_owner_enroll','public.admin_reports','SELECT,INSERT,UPDATE') AS reports
+    `);
+    assert.deepEqual(rights,{identity:false,voucher:false,reports:false});
+  } finally { await Promise.allSettled(pools.map(p=>p.end())); }
+});
