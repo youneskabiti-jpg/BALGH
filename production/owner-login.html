@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>دخول مالك بلّغ</title>
+<h1>دخول مالك بلّغ</h1>
+<form method="post" action="/owner/login">
+<p><label>اسم المستخدم <input name="username" autocomplete="username" maxlength="70" required></label></p>
+<p><label>كلمة المرور <input name="password" type="password" autocomplete="current-password" maxlength="256" required></label></p>
+<p><label>رمز تطبيق التحقق <input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label></p>
+<button type="submit">دخول</button>
+</form>
+</html>
