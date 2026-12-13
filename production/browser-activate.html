@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>تفعيل مالك بلّغ</title>
+<h1>تفعيل حساب مالك بلّغ</h1>
+<p>هذا الرابط للاستعمال مرة واحدة. لا تشارك كلمة المرور أو مفتاح التحقق.</p>
+<form id="activation" hidden>
+<p><label>اسم المستخدم <input name="username" autocomplete="username" required minlength="3" maxlength="70"></label></p>
+<p><label>كلمة مرور جديدة <input name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="128"></label></p>
+<p>أضف حساب بلّغ في تطبيق التحقق باستخدام هذا المفتاح:</p>
+<p><output id="seed" dir="ltr"></output></p>
+<p><label>رمز تطبيق التحقق <input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required maxlength="6"></label></p>
+<button type="submit" id="activate">تفعيل حسابي</button>
+</form>
+<p><output id="status" role="status">جاري فحص الرابط…</output></p>
+<script src="/owner/activate.mjs" type="module"></script>
+</html>
