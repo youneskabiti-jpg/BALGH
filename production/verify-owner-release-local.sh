@@ -12,7 +12,7 @@ trap cleanup EXIT
 mkdir "$d/production"
 cp "$ref/admin-access.mjs" "$d/"
 cp "$ref/production/001-locked-report-storage.sql" "$d/production/"
-cp "$ref"/production/{002-owner-identity.sql,003-browser-owner-voucher.sql,owner-auth.mjs,browser-owner-activation.mjs,browser-activate.html,browser-activate-ui.mjs,browser-activate-http.mjs,owner-release-handler.test.mjs,owner-release-handler.mjs,locked-server.mjs,preflight.mjs,owner-login.html} "$d/production/"
+cp "$ref"/production/{002-owner-identity.sql,003-browser-owner-voucher.sql,owner-auth.mjs,browser-owner-activation.mjs,browser-activate.html,browser-activate-ui.mjs,browser-activate-http.mjs,owner-release-handler.test.mjs,owner-release-handler.mjs,owner-release-server.mjs,locked-server.mjs,preflight.mjs,owner-login.html} "$d/production/"
 ln -s "$ref/node_modules" "$d/node_modules"
 "$pg_home/bin/initdb" -U postgres -A trust --no-locale --encoding=UTF8 -D "$d/data" >/dev/null
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=localhost' -addext 'subjectAltName=DNS:localhost' -keyout "$d/key.pem" -out "$d/cert.pem" 2>/dev/null
