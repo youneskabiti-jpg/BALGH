@@ -98,13 +98,14 @@ export async function mailRoute(req,res,flow,origin){
  const reply=(status,body)=>{
    res.writeHead(status,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',
    'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
-   'Strict-Transport-Security':'max-age=31536000','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'});
+   'Strict-Transport-Security':'max-age=31536000','Referrer-Policy':'same-origin','X-Content-Type-Options':'nosniff'});
    res.end(body);
  };
  const cookie=(name,value,age)=>'__Host-balgh-'+name+'='+value+'; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age='+age;
  if(req.method==='GET'&&req.url==='/owner/login')return reply(200,formPage());
  if(req.method!=='POST'||!['/owner/send-code','/owner/verify'].includes(req.url))return reply(404,'');
- if(req.headers.origin!==origin||req.headers['sec-fetch-site']==='cross-site')return reply(403,'');
+ if(req.headers.origin!==origin||req.headers['sec-fetch-site']==='cross-site')
+  return reply(403,formPage(req.url==='/owner/verify','افتح صفحة دخول بلّغ مباشرةً في المتصفح ثم جرّب مرة أخرى.'));
  if(req.headers['content-type']?.split(';')[0]!=='application/x-www-form-urlencoded')return reply(415,'');
  const verify=req.url==='/owner/verify';
  const chunks=[];let size=0;
