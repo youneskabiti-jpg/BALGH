@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { makeOwnerReleaseHandler } from './owner-release-handler.mjs';
 
-test('closed-canary does not expose owner or report entry points; private-edge mode explicitly opens owner login only', async()=>{
+test('closed-canary never exposes owner routes and app gate rejects unapproved requests before auth', async()=>{
   let handled=0;
   let handler;
   const server=createServer((req,res)=>handler(req,res));
@@ -21,10 +22,14 @@ test('closed-canary does not expose owner or report entry points; private-edge m
     assert.equal((await request('/api/records','POST')).status,404);
     assert.equal(handled,0);
     assert.throws(()=>makeOwnerReleaseHandler({...config,activationEnabled:true}));
-    handler=makeOwnerReleaseHandler({...config,ownerRoutesEnabled:true});
-    assert.equal((await request('/owner/login')).status,200);
-    assert.equal((await request('/owner')).status,303);
-    assert.equal((await request('/owner/activate')).status,404);
+    const gate={ownerRoutesEnabled:true,gateKey:randomBytes(32).toString("base64url"),gateDigest:randomBytes(32).toString("hex")};
+    assert.throws(()=>makeOwnerReleaseHandler({...config,ownerRoutesEnabled:true}));
+    handler=makeOwnerReleaseHandler({...config,...gate});
+    assert.equal((await request("/owner/login")).headers.get("location"),"/owner/unlock");
+    assert.equal((await request("/owner","POST")).status,404);
+    const forged=await fetch("http://"+addr+"/owner/login",{redirect:"manual",headers:{cookie:"__Host-balgh-entrance=9999999999."+"0".repeat(64)}});
+    assert.equal(forged.headers.get("location"),"/owner/unlock");
+    assert.equal(handled,0);
     assert.equal((await request('/api/records','POST')).status,404);
   }finally{await new Promise(resolve=>server.close(resolve));}
 });

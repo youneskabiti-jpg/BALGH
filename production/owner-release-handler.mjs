@@ -1,9 +1,9 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { makeActivationHandler } from './browser-activate-http.mjs';
 import { productionHandler } from './locked-server.mjs';
 
 // A closed-intake owner-only composition. Never enables enrollment by default.
-export function makeOwnerReleaseHandler({origin,auth,checkReady,activate,activationEnabled=false, ownerRoutesEnabled=false, enrollmentPassDigest, now=Date.now}) {
+export function makeOwnerReleaseHandler({origin,auth,checkReady,activate,activationEnabled=false, ownerRoutesEnabled=false, gateKey, gateDigest, enrollmentPassDigest, now=Date.now}) {
   const ordinary=productionHandler({origin,auth,checkReady});
   if(ownerRoutesEnabled!==true) {
     if(activationEnabled===true) throw Error('Owner enrollment requires verified private owner access');
@@ -16,11 +16,80 @@ export function makeOwnerReleaseHandler({origin,auth,checkReady,activate,activat
       return ordinary(req,res);
     };
   }
-  if(activationEnabled!==true) return ordinary;
+  if(typeof gateDigest!=='string'||!/^[a-f0-9]{64}$/.test(gateDigest)||
+    typeof gateKey!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(gateKey)||
+    Buffer.from(gateKey,'base64url').toString('base64url')!==gateKey)
+    throw Error('Owner routes require a configured app perimeter');
+  const expectedGate=Buffer.from(gateDigest,'hex');
+  const secretKey=Buffer.from(gateKey,'base64url');
+  const host=new URL(origin).host;
+  const prefix='__Host-balgh-entrance=';
+  const ttl=15*60;
+  const cookie=(res,value,age)=>res.setHeader('Set-Cookie',
+    prefix+value+'; Path=/; Max-Age='+age+'; Secure; HttpOnly; SameSite=Strict');
+  const mac=value=>createHmac('sha256',secretKey).update('balgh-owner-gate-cookie-v1\0').update(expectedGate).update(value).digest('hex');
+  const gateCookie=req=>{
+    const tokens=(req.headers.cookie||'').split(';').map(x=>x.trim()).filter(x=>x.startsWith(prefix));
+    const found=tokens.length===1 && /^(\d{1,12})\.([a-f0-9]{64})$/.exec(tokens[0].slice(prefix.length));
+    if(!found)return false;
+    const at=Math.floor(now()/1000), exp=Number(found[1]);
+    return exp>at && exp<=at+ttl && timingSafeEqual(Buffer.from(found[2],'hex'),Buffer.from(mac(found[1]),'hex'));
+  };
+  const sameOrigin=req=>req.headers.origin===origin&&req.headers['sec-fetch-site']!=='cross-site';
+  const respond=(res,status,body,type='text/plain; charset=utf-8')=>{
+    res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store',
+       'Content-Security-Policy':"default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+       'Referrer-Policy':'same-origin','Strict-Transport-Security':'max-age=31536000','X-Content-Type-Options':'nosniff'});
+    res.end(body);
+  };
+  let inner=ordinary;
+  const gate=async(req,res)=>{
+    if(!/^\/owner(?:[/?#]|$)/.test(req.url))return ordinary(req,res);
+    if(req.headers.host!==host)return respond(res,421,'Misdirected request');
+    if(req.url==='/owner/unlock'&&req.method==='GET')
+      return respond(res,200,'<!doctype html><meta charset="utf-8"><html lang="ar" dir="rtl"><title>دخول المالك</title><form method="post" action="/owner/unlock"><label>رمز دخول الإدارة <input name="code" type="password" autocomplete="current-password" required></label><button>متابعة</button></form>','text/html; charset=utf-8');
+    if(req.url==='/owner/unlock'&&req.method==='POST'){
+      if(!sameOrigin(req))return respond(res,403,'Forbidden');
+      if((req.headers['content-type']||'').split(';',1)[0]!=='application/x-www-form-urlencoded')
+        return respond(res,400,'Invalid request');
+      let size=0;const chunks=[];
+      for await(const chunk of req.iterator({destroyOnReturn:false})){
+        size+=chunk.length;
+        if(size>256){req.resume();return respond(res,400,'Invalid request');}
+        chunks.push(chunk);
+      }
+      const form=new URLSearchParams(Buffer.concat(chunks).toString('utf8'));
+      const code=form.get('code');
+      const allowed=[...form.keys()].length===1&&typeof code==='string'&&/^[A-Za-z0-9_-]{43}$/.test(code)&&
+        timingSafeEqual(createHash('sha256').update('balgh-owner-gate-code-v1\0').update(code).digest(),expectedGate);
+      if(!allowed)return respond(res,403,'Forbidden');
+      const exp=String(Math.floor(now()/1000)+ttl);
+      cookie(res,exp+'.'+mac(exp),ttl);
+      res.setHeader('Location','/owner/login');
+      return respond(res,303,'Continue');
+    }
+    if(!gateCookie(req)){
+      if(req.method==='GET'&&(req.url==='/owner'||req.url==='/owner/login'||req.url==='/owner/activate')){
+        res.setHeader('Location','/owner/unlock');
+        return respond(res,303,'Continue');
+      }
+      return respond(res,404,'Not found');
+    }
+    if(req.url==='/owner/logout'&&req.method==='POST'&&sameOrigin(req)){
+      // Ordinary logout must also send the independent entrance cookie deletion.
+      const set=res.setHeader.bind(res);
+      res.setHeader=(name,value)=>name.toLowerCase()==='set-cookie'
+        ?set(name,[value,prefix+'; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict']):set(name,value);
+    }
+    return inner(req,res);
+  };
+  const guarded=(req,res)=>void gate(req,res).catch(()=>{
+    if(!res.headersSent)respond(res,503,'Service unavailable');else res.destroy();
+  });
+  if(activationEnabled!==true)return guarded;
   if(typeof enrollmentPassDigest!=='string'||!/^[a-f0-9]{64}$/.test(enrollmentPassDigest))
     throw Error('A separate enrollment access gate is required');
   const expected=Buffer.from(enrollmentPassDigest,'hex');
-  const host=new URL(origin).host;
   const admitted=req=>{
     const value=req.headers.authorization;
     if(typeof value!=='string'||!/^Basic [A-Za-z0-9+/=]{8,256}$/.test(value))return false;
@@ -37,7 +106,7 @@ export function makeOwnerReleaseHandler({origin,auth,checkReady,activate,activat
     attempts.push(at);active++;
     try{return await activate(input);}finally{active--;}
   },admit:admitted});
-  return (req,res)=>{
+  inner=(req,res)=>{
     if(req.url==='/owner/activate'||req.url==='/owner/activate.mjs'){
       res.setHeader('Strict-Transport-Security','max-age=31536000');
       if(req.headers.host!==host||!admitted(req)){
@@ -53,4 +122,5 @@ export function makeOwnerReleaseHandler({origin,auth,checkReady,activate,activat
     }
     return ordinary(req,res);
   };
+  return guarded;
 }

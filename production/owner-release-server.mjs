@@ -10,9 +10,10 @@ export function releaseSettings(env) {
   const port = Number(env.PORT ?? 8080);
   const authPassword = env.BALGH_PRODUCTION_OWNER_DB_PASSWORD;
   const key = env.BALGH_PRODUCTION_OWNER_KEY;
-  // 'private-edge' is an operator assertion, not an access-control implementation.
-  // Set it only after the external perimeter covers all /owner routes and methods.
   const ownerRoutes = env.BALGH_PRODUCTION_OWNER_ROUTES ?? 'off';
+  const gateKey = env.BALGH_PRODUCTION_OWNER_GATE_KEY;
+  const gateDigest = env.BALGH_PRODUCTION_OWNER_GATE_DIGEST;
+  const gateBytes = typeof gateKey === 'string' ? Buffer.from(gateKey,'base64url') : Buffer.alloc(0);
   const enrollment = env.BALGH_PRODUCTION_BROWSER_ENROLLMENT ?? 'off';
   const enrollmentPassword = env.BALGH_PRODUCTION_ENROLL_DB_PASSWORD;
   const enrollmentPassDigest = env.BALGH_PRODUCTION_ENROLL_ACCESS_DIGEST;
@@ -21,13 +22,15 @@ export function releaseSettings(env) {
   if (!Number.isInteger(port) || port < 1 || port > 65535 ||
       !validPassword(database.password) || !validPassword(authPassword) || authPassword === database.password ||
       keyBytes.length !== 32 || keyBytes.toString('base64url') !== key || new Set(keyBytes).size < 16 ||
-      !['off','private-edge'].includes(ownerRoutes) ||
-      !['off', 'on'].includes(enrollment) || (enrollment === 'on' && ownerRoutes !== 'private-edge') ||
+      !['off','app-gate'].includes(ownerRoutes) || (ownerRoutes === 'app-gate' &&
+        (!/^[a-f0-9]{64}$/.test(gateDigest??'') || gateBytes.length!==32 || gateBytes.toString('base64url')!==gateKey ||
+         new Set(gateBytes).size<16 || [key,authPassword,database.password,enrollmentPassword].includes(gateKey))) ||
+      !['off', 'on'].includes(enrollment) || (enrollment === 'on' && ownerRoutes !== 'app-gate') ||
       (enrollment === 'on' && (!/^[a-f0-9]{64}$/.test(enrollmentPassDigest??'') || !validPassword(enrollmentPassword) || [authPassword, database.password].includes(enrollmentPassword)))) {
     throw Error('Owner release configuration is incomplete');
   }
   return { database, port, authPassword, key, enrollmentPassword, enrollmentPassDigest, activationEnabled: enrollment === 'on',
-    ownerRoutesEnabled: ownerRoutes === 'private-edge', origin: env.BALGH_PRODUCTION_ORIGIN };
+    ownerRoutesEnabled: ownerRoutes === 'app-gate', gateKey, gateDigest, origin: env.BALGH_PRODUCTION_ORIGIN };
 }
 
 export async function assertEnrollmentRole(pool) {
@@ -76,7 +79,7 @@ export async function startOwnerRelease(env = process.env) {
       activate = makeBrowserActivation({ pool: enrollmentPool, key: cfg.key, allow: true });
     }
     const handler = makeOwnerReleaseHandler({ origin: cfg.origin, auth, checkReady, activate,
-      activationEnabled: cfg.activationEnabled, ownerRoutesEnabled: cfg.ownerRoutesEnabled, enrollmentPassDigest: cfg.enrollmentPassDigest });
+      activationEnabled: cfg.activationEnabled, ownerRoutesEnabled: cfg.ownerRoutesEnabled, gateKey: cfg.gateKey, gateDigest: cfg.gateDigest, enrollmentPassDigest: cfg.enrollmentPassDigest });
     server = createServer({ requestTimeout: 12000, headersTimeout: 6000, maxHeaderSize: 8192, keepAliveTimeout: 3000 }, handler);
     server.maxConnections = 32;
     await new Promise((resolve, reject) => {

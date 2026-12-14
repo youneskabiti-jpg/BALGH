@@ -87,10 +87,28 @@ test('Arabic mobile viewport enrolls owner through browser; disposable TLS datab
       assert.equal((await page.request.post(origin+'/api/records',{data:{title:'fixture'}})).status(),404);
       const gatePass=randomBytes(32).toString('base64url');
       const enrollmentPassDigest=createHash('sha256').update('balgh-enrollment-perimeter-v1\0').update(gatePass).digest('hex');
-      handler=makeOwnerReleaseHandler({origin,auth,checkReady,activate:open,activationEnabled:true,ownerRoutesEnabled:true,enrollmentPassDigest});
-      assert.equal((await page.request.get(origin+'/owner/activate')).status(),401);
+      const gateKey=randomBytes(32).toString('base64url'), gateCode=randomBytes(32).toString('base64url');
+      const gateDigest=createHash('sha256').update('balgh-owner-gate-code-v1\0').update(gateCode).digest('hex');
+      const gate={ownerRoutesEnabled:true,gateKey,gateDigest};
+      handler=makeOwnerReleaseHandler({origin,auth,checkReady,activate:open,activationEnabled:true,...gate,enrollmentPassDigest});
+      const admission=()=>superPool.query('SELECT count(*)::int AS n FROM balgh_owner.admission').then(x=>x.rows[0].n);
+      assert.equal(await admission(),0);
+      const badLogin=await page.request.post(origin+'/owner/login',{headers:{origin},form:{username,password,code:'000000'}});
+      assert.equal(badLogin.status(),404);
+      assert.equal(await admission(),0);
+      const badOrigin=await page.request.post(origin+'/owner/unlock',{headers:{origin:'https://cross.invalid'},form:{code:gateCode}});
+      assert.equal(badOrigin.status(),403);
+      async function unlock(p){
+        await p.goto(origin+'/owner/unlock');
+        await p.getByLabel('رمز دخول الإدارة').fill(gateCode);
+        await p.getByRole('button',{name:'متابعة'}).click();
+        await p.waitForURL(origin+'/owner/login');
+        const entrance=(await p.context().cookies()).find(x=>x.name==='__Host-balgh-entrance');
+        assert.ok(entrance?.secure&&entrance?.httpOnly&&entrance?.sameSite==='Strict'&&entrance?.path==='/');
+      }
       const enrolledPage=await browser.newPage({ignoreHTTPSErrors:true,viewport:{width:390,height:844},isMobile:true,hasTouch:true,
         httpCredentials:{username:'enroll',password:gatePass,origin}});
+      await unlock(enrolledPage);
       await enrolledPage.goto(origin+'/owner/activate#key='+ticket);
       const seedElement=enrolledPage.locator('#seed');
       await seedElement.waitFor();
@@ -106,7 +124,8 @@ test('Arabic mobile viewport enrolls owner through browser; disposable TLS datab
       await enrolledPage.getByText('تم تفعيل حسابك.',{exact:false}).waitFor();
       assert.equal((await seedElement.textContent()).trim(),'');
       await enrolledPage.close();
-      handler=makeOwnerReleaseHandler({origin,auth,checkReady,activate:open,ownerRoutesEnabled:true});
+      handler=makeOwnerReleaseHandler({origin,auth,checkReady,activate:open,...gate});
+      await unlock(page);
       assert.equal((await page.request.get(origin+'/owner/activate')).status(),404);
       await page.goto(origin+'/owner');
       assert.equal(page.url(),origin+'/owner/login');
@@ -119,7 +138,8 @@ test('Arabic mobile viewport enrolls owner through browser; disposable TLS datab
       await page.waitForURL(origin+'/owner');
       await page.getByText('تم تسجيل دخول المالك').waitFor();
       await page.getByRole('button',{name:'خروج'}).click();
-      await page.waitForURL(origin+'/owner/login');
+      await page.waitForURL(origin+'/owner/unlock');
+      assert.equal((await page.context().cookies()).some(x=>x.name==='__Host-balgh-entrance'||x.name==='__Host-balgh-owner'),false);
     }finally {
       await browser?.close();
       await new Promise(r=>web.close(r));
@@ -153,7 +173,11 @@ test('owner runtime config denies incomplete identity and never enables enrollme
   assert.equal(releaseSettings(env).activationEnabled,false);
   assert.equal(releaseSettings(env).ownerRoutesEnabled,false);
   assert.throws(()=>releaseSettings({...env,BALGH_PRODUCTION_OWNER_ROUTES:'on'}));
-  assert.equal(releaseSettings({...env,BALGH_PRODUCTION_OWNER_ROUTES:'private-edge'}).ownerRoutesEnabled,true);
+  const gate={BALGH_PRODUCTION_OWNER_ROUTES:'app-gate',BALGH_PRODUCTION_OWNER_GATE_DIGEST:randomBytes(32).toString('hex'),
+    BALGH_PRODUCTION_OWNER_GATE_KEY:randomBytes(32).toString('base64url')};
+  assert.throws(()=>releaseSettings({...env,BALGH_PRODUCTION_OWNER_ROUTES:'private-edge'}));
+  assert.throws(()=>releaseSettings({...env,BALGH_PRODUCTION_OWNER_ROUTES:'app-gate'}));
+  assert.equal(releaseSettings({...env,...gate}).ownerRoutesEnabled,true);
   assert.throws(()=>releaseSettings({...env,RAILWAY_SERVICE_ID:proj}));
   assert.throws(()=>releaseSettings({...env,BALGH_PRODUCTION_OWNER_DB_PASSWORD:dbPass}));
   assert.throws(()=>releaseSettings({...env,BALGH_PRODUCTION_INTAKE:'open'}));
@@ -161,5 +185,5 @@ test('owner runtime config denies incomplete identity and never enables enrollme
   assert.throws(()=>releaseSettings(pending));
   const gated={...pending,BALGH_PRODUCTION_ENROLL_ACCESS_DIGEST:randomBytes(32).toString('hex')};
   assert.throws(()=>releaseSettings(gated));
-  assert.equal(releaseSettings({...gated,BALGH_PRODUCTION_OWNER_ROUTES:'private-edge'}).activationEnabled,true);
+  assert.equal(releaseSettings({...gated,...gate}).activationEnabled,true);
 });
