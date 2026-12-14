@@ -59,7 +59,7 @@ CREATE TABLE balgh_reports_v1.admin_photos (
   kind text NOT NULL CHECK (kind IN ('before','after')),
   created_at timestamptz NOT NULL DEFAULT now(),
   key_version smallint NOT NULL CHECK (key_version > 0),
-  sealed_payload bytea NOT NULL CHECK (octet_length(sealed_payload) BETWEEN 29 AND 1048604),
+  sealed_payload bytea NOT NULL CHECK (octet_length(sealed_payload) BETWEEN 29 AND 1000030),
   UNIQUE (report_id, kind)
 );
 CREATE TABLE balgh_reports_v1.admin_messages (
@@ -102,21 +102,11 @@ CREATE POLICY write_report ON balgh_reports_v1.admin_reports FOR INSERT TO balgh
 CREATE POLICY write_gps ON balgh_reports_v1.admin_gps FOR INSERT TO balgh_production_report_writer WITH CHECK (true);
 CREATE POLICY write_before ON balgh_reports_v1.admin_photos FOR INSERT TO balgh_production_report_writer WITH CHECK (kind='before');
 
-GRANT SELECT ON ALL TABLES IN SCHEMA balgh_reports_v1 TO balgh_production_report_review;
-GRANT UPDATE (status,updated_at,version) ON balgh_reports_v1.admin_reports TO balgh_production_report_review;
-GRANT INSERT (id,report_id,kind,key_version,sealed_payload) ON balgh_reports_v1.admin_messages TO balgh_production_report_review;
-GRANT INSERT (id,report_id,kind,key_version,sealed_payload) ON balgh_reports_v1.admin_photos TO balgh_production_report_review;
-GRANT INSERT (report_id,operation_id,actor,action,expected_version) ON balgh_reports_v1.admin_review_events TO balgh_production_report_review;
+-- First closed trial only grants reads used by the current owner reader.
+-- No GPS, photo, message or event read; no report mutation until transactional review is implemented.
+GRANT SELECT (id,reference,status,version,created_at,updated_at,key_version,sealed_payload)
+ ON balgh_reports_v1.admin_reports TO balgh_production_report_review;
 CREATE POLICY review_reports ON balgh_reports_v1.admin_reports FOR SELECT TO balgh_production_report_review USING (true);
-CREATE POLICY review_gps ON balgh_reports_v1.admin_gps FOR SELECT TO balgh_production_report_review USING (true);
-CREATE POLICY review_photos ON balgh_reports_v1.admin_photos FOR SELECT TO balgh_production_report_review USING (true);
-CREATE POLICY review_messages ON balgh_reports_v1.admin_messages FOR SELECT TO balgh_production_report_review USING (true);
-CREATE POLICY review_events ON balgh_reports_v1.admin_review_events FOR SELECT TO balgh_production_report_review USING (true);
-CREATE POLICY advance_state ON balgh_reports_v1.admin_reports FOR UPDATE TO balgh_production_report_review
-  USING (status <> 'closed') WITH CHECK (status IN ('in_review','resolved','closed'));
-CREATE POLICY review_after ON balgh_reports_v1.admin_photos FOR INSERT TO balgh_production_report_review WITH CHECK (kind='after');
-CREATE POLICY reply ON balgh_reports_v1.admin_messages FOR INSERT TO balgh_production_report_review WITH CHECK (kind IN ('reply','internal'));
-CREATE POLICY append_event ON balgh_reports_v1.admin_review_events FOR INSERT TO balgh_production_report_review WITH CHECK (true);
 
 -- The application must check the expected version and commit the encrypted reply/state
 -- update and its append-only event together. This trigger adds a hard transition invariant.
