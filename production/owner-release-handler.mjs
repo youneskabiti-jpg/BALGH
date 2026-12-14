@@ -3,8 +3,19 @@ import { makeActivationHandler } from './browser-activate-http.mjs';
 import { productionHandler } from './locked-server.mjs';
 
 // A closed-intake owner-only composition. Never enables enrollment by default.
-export function makeOwnerReleaseHandler({origin,auth,checkReady,activate,activationEnabled=false, enrollmentPassDigest, now=Date.now}) {
+export function makeOwnerReleaseHandler({origin,auth,checkReady,activate,activationEnabled=false, ownerRoutesEnabled=false, enrollmentPassDigest, now=Date.now}) {
   const ordinary=productionHandler({origin,auth,checkReady});
+  if(ownerRoutesEnabled!==true) {
+    if(activationEnabled===true) throw Error('Owner enrollment requires verified private owner access');
+    return (req,res)=>{
+      if(/^\/owner(?:[/?#]|$)/.test(req.url)){
+        res.writeHead(404,{'Cache-Control':'no-store','Content-Type':'text/plain; charset=utf-8',
+          'Strict-Transport-Security':'max-age=31536000','X-Content-Type-Options':'nosniff'});
+        return res.end('Not found');
+      }
+      return ordinary(req,res);
+    };
+  }
   if(activationEnabled!==true) return ordinary;
   if(typeof enrollmentPassDigest!=='string'||!/^[a-f0-9]{64}$/.test(enrollmentPassDigest))
     throw Error('A separate enrollment access gate is required');
