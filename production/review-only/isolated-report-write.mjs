@@ -59,6 +59,7 @@ export function makeIsolatedReportWriter({ pool, cipher, sanitizePhoto, approved
          current_user=$1 AND session_user=$1 AND EXISTS (
            SELECT 1 FROM pg_catalog.pg_roles p WHERE p.rolname=current_user AND
              NOT(p.rolsuper OR p.rolbypassrls OR p.rolcreaterole OR p.rolcreatedb OR p.rolinherit OR p.rolreplication)
+             AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_auth_members m WHERE m.member=p.oid OR m.roleid=p.oid)
          ) AND EXISTS (SELECT 1 FROM pg_catalog.pg_stat_ssl WHERE pid=pg_backend_pid() AND ssl) AS allowed`, [writeRole]);
       if (!r?.allowed) throw Error('Dedicated encrypted report connection required');
       await c.query('BEGIN');
