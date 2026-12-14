@@ -1,3 +1,4 @@
+import {makeEmailFlow,emailSettings,mailRoute} from './owner-email.mjs';
 import { createServer } from 'node:http';
 import { Pool } from 'pg';
 import { inspectDatabase, readConfig } from './preflight.mjs';
@@ -64,10 +65,16 @@ export async function startOwnerRelease(env = process.env) {
       pools.push(conn); return conn;
     };
     const runtime = pool(cfg.database.user, cfg.database.password);
-    const auth = makeOwnerAuth(pool('balgh_production_owner_auth', cfg.authPassword), cfg.key);
+    const authPool=pool('balgh_production_owner_auth', cfg.authPassword);
+    const auth=makeOwnerAuth(authPool,cfg.key);
+    const mode=env.BALGH_OWNER_FACTOR??'totp';
+    if(!['email','totp'].includes(mode)||mode==='email'&&(!cfg.ownerRoutesEnabled||cfg.activationEnabled))
+      throw Error('Invalid owner factor configuration');
+    const email=mode==='email'?makeEmailFlow({pool:authPool,key:cfg.key,settings:emailSettings(env)}):null;
     const checkReady = async () => {
       const c = await runtime.connect();
       try { await inspectDatabase(c); } finally { c.release(); }
+      if(email)await email.check();
       await auth.session(Buffer.alloc(32).toString('base64url'));
       return true;
     };
@@ -78,7 +85,7 @@ export async function startOwnerRelease(env = process.env) {
       await assertEnrollmentRole(enrollmentPool);
       activate = makeBrowserActivation({ pool: enrollmentPool, key: cfg.key, allow: true });
     }
-    const handler = makeOwnerReleaseHandler({ origin: cfg.origin, auth, checkReady, activate,
+    const handler = makeOwnerReleaseHandler({ origin: cfg.origin, auth, checkReady, activate, mail:email?(req,res)=>mailRoute(req,res,email,cfg.origin):undefined,
       activationEnabled: cfg.activationEnabled, ownerRoutesEnabled: cfg.ownerRoutesEnabled, gateKey: cfg.gateKey, gateDigest: cfg.gateDigest, enrollmentPassDigest: cfg.enrollmentPassDigest });
     server = createServer({ requestTimeout: 12000, headersTimeout: 6000, maxHeaderSize: 8192, keepAliveTimeout: 3000 }, handler);
     server.maxConnections = 32;

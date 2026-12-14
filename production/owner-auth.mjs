@@ -13,7 +13,7 @@ const safeKey = key => {
     throw Error('A separate production owner TOTP key is required');
   return key;
 };
-function digestSession(token) {
+export function digestSession(token) {
   if (typeof token !== 'string' || !/^[a-zA-Z0-9_-]{43}$/.test(token)) return null;
   const bytes = Buffer.from(token, 'base64url');
   if (bytes.length !== 32 || bytes.toString('base64url') !== token) return null;
@@ -31,7 +31,7 @@ async function assertDatabase(client, expectedUser) {
   if (!row?.identity || !row.encrypted || !row.limited) throw Error('Dedicated encrypted production owner database connection required');
 }
 
-async function transaction(pool, fn) {
+export async function transaction(pool, fn) {
   const c = await pool.connect();
   let active = false, releaseError;
   try {
@@ -90,7 +90,7 @@ export function makeOwnerAuth(pool, ownerKey) {
       });
       if (!row) return null;
       const passwordMatch = await verifyPassword(password, row.password_hash ?? DUMMY_PASSWORD_HASH);
-      if (!passwordMatch || username !== row.username || !canonicalUsername(username)) return null;
+      if (!row.totp_sealed || !passwordMatch || username !== row.username || !canonicalUsername(username)) return null;
       const secret = unsealTotpSecret(row.totp_sealed, key, binding);
       const step = verifyTotp({secret, code, lastStep:Number(row.last_step)});
       if (step === null) return null;

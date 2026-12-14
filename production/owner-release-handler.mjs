@@ -3,7 +3,7 @@ import { makeActivationHandler } from './browser-activate-http.mjs';
 import { productionHandler } from './locked-server.mjs';
 
 // A closed-intake owner-only composition. Never enables enrollment by default.
-export function makeOwnerReleaseHandler({origin,auth,checkReady,activate,activationEnabled=false, ownerRoutesEnabled=false, gateKey, gateDigest, enrollmentPassDigest, now=Date.now}) {
+export function makeOwnerReleaseHandler({origin,auth,checkReady,mail,activate,activationEnabled=false, ownerRoutesEnabled=false, gateKey, gateDigest, enrollmentPassDigest, now=Date.now}) {
   const ordinary=productionHandler({origin,auth,checkReady});
   if(ownerRoutesEnabled!==true) {
     if(activationEnabled===true) throw Error('Owner enrollment requires verified private owner access');
@@ -42,7 +42,9 @@ export function makeOwnerReleaseHandler({origin,auth,checkReady,activate,activat
        'Referrer-Policy':'same-origin','Strict-Transport-Security':'max-age=31536000','X-Content-Type-Options':'nosniff'});
     res.end(body);
   };
-  let inner=ordinary;
+  let inner=mail ? (req,res)=>['/owner','/owner/logout'].includes(req.url)
+    ? ordinary(req,res) : mail(req,res) : ordinary;
+  if(mail&&activationEnabled)throw Error('Choose one enrollment method');
   const gate=async(req,res)=>{
     if(!/^\/owner(?:[/?#]|$)/.test(req.url))return ordinary(req,res);
     if(req.headers.host!==host)return respond(res,421,'Misdirected request');
