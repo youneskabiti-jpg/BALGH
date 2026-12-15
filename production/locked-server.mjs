@@ -32,7 +32,7 @@ async function loginForm(req) {
   return username.length<=70&&password.length<=256&&/^\d{6}$/.test(code)?{username,password,code}:null;
 }
 
-export function productionHandler({ origin, auth, checkReady }) {
+export function productionHandler({ origin, auth, checkReady, ownerReportsAvailable=false }) {
   const host=new URL(origin).host;
   return async(req,res) => {
     res.setHeader('cache-control','no-store');
@@ -52,7 +52,14 @@ export function productionHandler({ origin, auth, checkReady }) {
       if (req.method==='GET'&&req.url==='/') return end(res,200,locked);
       if (req.method==='GET'&&req.url==='/owner/login') return end(res,200,template);
       if (req.method==='GET'&&req.url==='/owner') {
-        return await auth.session(sessionToken(req))?end(res,200,signedIn):redirect(res,'/owner/login');
+        const session=await auth.session(sessionToken(req));
+        if(!session)return redirect(res,'/owner/login');
+        const page=ownerReportsAvailable===true && session.role==='owner'
+          ?signedIn.replace('استقبال البلاغات وإدارة البيانات غير متاحين في هذه المرحلة.',
+            'استقبال البلاغات عبر الرابط العام غير متاح حاليًا.').replace('<form method="post" action="/owner/logout">',
+            '<p><a href="/owner/reports">إدارة البلاغات</a></p><form method="post" action="/owner/logout">')
+          :signedIn;
+        return end(res,200,page);
       }
       if (req.method==='POST'&&(req.url==='/owner/login'||req.url==='/owner/logout')) {
         if (!csrf(req)||req.headers.origin!==origin) return end(res,403,'Forbidden','text/plain; charset=utf-8');
