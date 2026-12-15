@@ -32,7 +32,7 @@ async function loginForm(req) {
   return username.length<=70&&password.length<=256&&/^\d{6}$/.test(code)?{username,password,code}:null;
 }
 
-export function productionHandler({ origin, auth, checkReady, ownerReportsAvailable=false }) {
+export function productionHandler({ origin, auth, checkReady, ownerReportsAvailable=false, publicTextReports=false }) {
   const host=new URL(origin).host;
   return async(req,res) => {
     res.setHeader('cache-control','no-store');
@@ -47,9 +47,9 @@ export function productionHandler({ origin, auth, checkReady, ownerReportsAvaila
     try {
       if (exactHealth) {
         const ready=await checkReady();
-        return end(res,ready?200:503,JSON.stringify({ok:ready,intake:'closed',mode:'initial-owner-only'}),'application/json');
+        return end(res,ready?200:503,JSON.stringify({ok:ready,intake:publicTextReports===true?'text':'closed',mode:publicTextReports===true?'public-text':'initial-owner-only'}),'application/json');
       }
-      if (req.method==='GET'&&req.url==='/') return end(res,200,locked);
+      if (req.method==='GET'&&req.url==='/') return publicTextReports===true?redirect(res,'/report'):end(res,200,locked);
       if (req.method==='GET'&&req.url==='/owner/login') return end(res,200,template);
       if (req.method==='GET'&&req.url==='/owner') {
         const session=await auth.session(sessionToken(req));
