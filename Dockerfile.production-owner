@@ -7,6 +7,7 @@ COPY admin-access.mjs ./
 COPY production/owner-email.mjs production/preflight.mjs production/owner-auth.mjs production/locked-server.mjs production/owner-login.html ./production/
 COPY production/owner-release-entry.mjs production/owner-release-server.mjs production/owner-release-handler.mjs ./production/
 COPY production/browser-owner-activation.mjs production/browser-activate-http.mjs production/browser-activate-ui.mjs production/browser-activate.html ./production/
+COPY production/review-only/owner-reports-runtime.mjs production/review-only/isolated-owner-report-read.mjs production/review-only/isolated-owner-report-reply.mjs production/review-only/isolated-owner-reports-http.mjs ./production/review-only/
 ENV NODE_ENV=production
 USER node
 CMD ["node", "production/owner-release-entry.mjs"]
