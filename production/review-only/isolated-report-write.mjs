@@ -1,3 +1,4 @@
+import { receiptDigest } from './isolated-reporter-track.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
 
 // Closed owner-trial candidate only. Keep unmounted until the isolated schema
@@ -11,7 +12,7 @@ const text = (value, limit, required=true) => {
 };
 const json = value => Buffer.from(JSON.stringify(value),'utf8');
 
-export function makeIsolatedReportWriter({ pool, cipher, sanitizePhoto, approvedNoticeVersion, enabled = false, now = Date.now }) {
+export function makeIsolatedReportWriter({ pool, cipher, sanitizePhoto, approvedNoticeVersion, enabled = false, trackingEnabled = false, now = Date.now }) {
   // Use only qualified, certificate-verified pools from trusted server configuration.
   // Never take enabled, the validator or the pool from a request.
   if (!pool || !cipher || typeof sanitizePhoto !== 'function' || typeof now !== 'function' ||
@@ -71,9 +72,11 @@ export function makeIsolatedReportWriter({ pool, cipher, sanitizePhoto, approved
         [reportId,gpsSealed.keyVersion,gpsSealed.sealedPayload]);
       if (photo) await c.query("INSERT INTO balgh_reports_v1.admin_photos(id,report_id,kind,key_version,sealed_payload) VALUES ($1,$2,'before',$3,$4)",
         [photo.photoId,reportId,photo.keyVersion,photo.sealedPayload]);
+      const trackingCode=trackingEnabled===true ? randomBytes(32).toString('base64url') : null;
+      if(trackingCode) await c.query('INSERT INTO balgh_reports_v1.report_receipts(report_id,code_digest) VALUES ($1,$2)',[reportId,receiptDigest(trackingCode)]);
       await c.query('COMMIT');
       transaction = false;
-      return { reference:ref };
+      return trackingCode ? { reference:ref, trackingCode } : { reference:ref };
     } catch (e) {
       if (transaction) {
         try { await c.query('ROLLBACK'); } catch (rollbackError) { releaseError = rollbackError; }
