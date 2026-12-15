@@ -54,18 +54,20 @@ export function makeIsolatedVisitorForms({origin,notice,writeReport,track,admit,
   const selected=paths.get(req.url);
   const [lang,kind]=selected??['ar','submit'],c=copy[lang];
   const send=(status,body)=>{
-   res.writeHead(status,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow','Content-Security-Policy':"default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"});res.end(render(lang,body));
+   res.writeHead(status,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store','Referrer-Policy':'same-origin','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow','Content-Security-Policy':"default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"});res.end(render(lang,body));
   };
   if(enabled!==true||!selected||req.headers.host!==canonical.host||!['GET','POST'].includes(req.method))return send(404,c.unavailable);
   if(req.method==='POST'&&(req.headers.origin!==origin||req.headers['sec-fetch-site']==='cross-site'))return send(403,c.unavailable);
   if(req.method==='POST'&&(req.headers['content-type']||'').split(';')[0]!=='application/x-www-form-urlencoded')return send(415,c.unavailable);
   try{
+   // Reject excessive local requests before spending a database connection.
+   if(req.method==='POST'){
+    const t=now();if(!Number.isFinite(t))throw Error('Invalid limiter clock');
+    const history=limits[kind];while(history.length&&history[0]<=t-60000)history.shift();
+    if(history.length>=maxPostsPerMinute){req.resume();return send(429,c.slow);}history.push(t);
+   }
    if(await admit(req,kind)!==true){req.resume();return send(429,c.slow);}
    if(req.method==='GET')return send(200,form(lang,kind,publishedNotice));
-   // Additional fixed local rate cap. Trusted admission also applies across instances.
-   const t=now();if(!Number.isFinite(t))throw Error('Invalid limiter clock');
-   const history=limits[kind];while(history.length&&history[0]<=t-60000)history.shift();
-   if(history.length>=maxPostsPerMinute){req.resume();return send(429,c.slow);}history.push(t);
    const {values:v,error}=await bodyFields(req,kind);if(error)return send(error,c.bad);
    if(kind==='submit'){
      if(v.consent!=='yes'||v.noticeVersion!==publishedNotice.version||!Object.hasOwn(categories,v.category)||
