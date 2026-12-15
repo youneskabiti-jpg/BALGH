@@ -3,11 +3,15 @@ import { makeActivationHandler } from './browser-activate-http.mjs';
 import { productionHandler } from './locked-server.mjs';
 
 // A closed-intake owner-only composition. Never enables enrollment by default.
-export function makeOwnerReleaseHandler({origin,auth,checkReady,mail,activate,activationEnabled=false, ownerRoutesEnabled=false, gateKey, gateDigest, enrollmentPassDigest, now=Date.now, ownerReportsHandler}) {
+export function makeOwnerReleaseHandler({origin,auth,checkReady,mail,activate,activationEnabled=false, ownerRoutesEnabled=false, gateKey, gateDigest, enrollmentPassDigest, now=Date.now, ownerReportsHandler, textReportHandler, textReportMode='off'}) {
   const privateReports=typeof ownerReportsHandler==='function';
   if(ownerReportsHandler!==undefined && (!privateReports || ownerRoutesEnabled!==true || activationEnabled===true || typeof mail!=='function'))
     throw Error('Owner reports require the existing gated email sign-in and disabled enrollment');
-  const ordinary=productionHandler({origin,auth,checkReady,ownerReportsAvailable:privateReports});
+  if(!['off','owner-verify','public'].includes(textReportMode) ||
+     (textReportMode==='off' ? textReportHandler!==undefined : !privateReports || typeof textReportHandler!=='function'))
+    throw Error('Text release requires privately configured owner review');
+  const ordinary=productionHandler({origin,auth,checkReady,ownerReportsAvailable:privateReports,
+    publicTextReports:textReportMode==='public'});
   if(ownerRoutesEnabled!==true) {
     if(activationEnabled===true) throw Error('Owner enrollment requires verified private owner access');
     return (req,res)=>{
@@ -49,6 +53,16 @@ export function makeOwnerReleaseHandler({origin,auth,checkReady,mail,activate,ac
     ? ordinary(req,res) : mail(req,res) : ordinary;
   if(mail&&activationEnabled)throw Error('Choose one enrollment method');
   const gate=async(req,res)=>{
+    if(textReportMode!=='off'&&['/report','/report/en','/report/track','/report/track/en'].includes(req.url)){
+      if(req.headers.host!==host)return respond(res,421,'Misdirected request');
+      if(textReportMode==='owner-verify'){
+        if(!gateCookie(req))return respond(res,404,'Not found');
+        const values=(req.headers.cookie??'').split(';').map(x=>x.trim()).filter(x=>x.startsWith('__Host-balgh-owner='));
+        const token=values.length===1?values[0].slice('__Host-balgh-owner='.length):'';
+        if(!/^[A-Za-z0-9_-]{43}$/.test(token)||(await auth.session(token))?.role!=='owner')return respond(res,404,'Not found');
+      }
+      return textReportHandler(req,res);
+    }
     if(!/^\/owner(?:[/?#]|$)/.test(req.url))return ordinary(req,res);
     if(req.headers.host!==host)return respond(res,421,'Misdirected request');
     if(req.url==='/owner/unlock'&&req.method==='GET')
