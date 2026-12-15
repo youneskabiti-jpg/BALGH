@@ -5,6 +5,7 @@ import { inspectDatabase, readConfig } from './preflight.mjs';
 import { makeOwnerAuth } from './owner-auth.mjs';
 import { makeBrowserActivation } from './browser-owner-activation.mjs';
 import {ownerReportsSettings,assertOwnerReportsReady,buildPrivateOwnerReports} from './review-only/owner-reports-runtime.mjs';
+import {textReportReleaseSettings,buildTextReportHandler,verifyTextAdmission} from './review-only/public-text-runtime.mjs';
 import { makeOwnerReleaseHandler } from './owner-release-handler.mjs';
 
 export function releaseSettings(env) {
@@ -75,6 +76,11 @@ export async function startOwnerRelease(env = process.env) {
     const reportSettings=ownerReportsSettings(env,cfg,mode);
     const reportPool=reportSettings?pool('balgh_production_report_review',reportSettings.password):null;
     const ownerReportsHandler=reportPool?buildPrivateOwnerReports({pool:reportPool,auth,origin:cfg.origin,fieldKey:reportSettings.reportKey}):undefined;
+    const textCfg=textReportReleaseSettings(env,cfg,reportSettings);
+    const writePool=textCfg?pool('balgh_production_report_writer',textCfg.write):null;
+    const trackPool=textCfg?pool('balgh_production_report_track',textCfg.track):null;
+    const textReportHandler=textCfg?buildTextReportHandler({origin:cfg.origin,notice:textCfg.notice,writerPool:writePool,
+      trackerPool:trackPool,fieldKey:reportSettings.reportKey,admit:await verifyTextAdmission(writePool,trackPool,cfg.origin)}):undefined;
     const checkReady = async () => {
       const c = await runtime.connect();
       try { await inspectDatabase(c); } finally { c.release(); }
@@ -91,7 +97,7 @@ export async function startOwnerRelease(env = process.env) {
       activate = makeBrowserActivation({ pool: enrollmentPool, key: cfg.key, allow: true });
     }
     const handler = makeOwnerReleaseHandler({ origin: cfg.origin, auth, checkReady, activate, mail:email?(req,res)=>mailRoute(req,res,email,cfg.origin):undefined,
-      ownerReportsHandler, activationEnabled: cfg.activationEnabled, ownerRoutesEnabled: cfg.ownerRoutesEnabled, gateKey: cfg.gateKey, gateDigest: cfg.gateDigest, enrollmentPassDigest: cfg.enrollmentPassDigest });
+      ownerReportsHandler, textReportHandler, textReportMode:textCfg?.mode??'off', activationEnabled: cfg.activationEnabled, ownerRoutesEnabled: cfg.ownerRoutesEnabled, gateKey: cfg.gateKey, gateDigest: cfg.gateDigest, enrollmentPassDigest: cfg.enrollmentPassDigest });
     server = createServer({ requestTimeout: 12000, headersTimeout: 6000, maxHeaderSize: 8192, keepAliveTimeout: 3000 }, handler);
     server.maxConnections = 32;
     await new Promise((resolve, reject) => {
