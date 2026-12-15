@@ -3,8 +3,11 @@ import { makeActivationHandler } from './browser-activate-http.mjs';
 import { productionHandler } from './locked-server.mjs';
 
 // A closed-intake owner-only composition. Never enables enrollment by default.
-export function makeOwnerReleaseHandler({origin,auth,checkReady,mail,activate,activationEnabled=false, ownerRoutesEnabled=false, gateKey, gateDigest, enrollmentPassDigest, now=Date.now}) {
-  const ordinary=productionHandler({origin,auth,checkReady});
+export function makeOwnerReleaseHandler({origin,auth,checkReady,mail,activate,activationEnabled=false, ownerRoutesEnabled=false, gateKey, gateDigest, enrollmentPassDigest, now=Date.now, ownerReportsHandler}) {
+  const privateReports=typeof ownerReportsHandler==='function';
+  if(ownerReportsHandler!==undefined && (!privateReports || ownerRoutesEnabled!==true || activationEnabled===true || typeof mail!=='function'))
+    throw Error('Owner reports require the existing gated email sign-in and disabled enrollment');
+  const ordinary=productionHandler({origin,auth,checkReady,ownerReportsAvailable:privateReports});
   if(ownerRoutesEnabled!==true) {
     if(activationEnabled===true) throw Error('Owner enrollment requires verified private owner access');
     return (req,res)=>{
@@ -77,6 +80,7 @@ export function makeOwnerReleaseHandler({origin,auth,checkReady,mail,activate,ac
       }
       return respond(res,404,'Not found');
     }
+    if(privateReports && /^\/owner\/reports(?:\/|$)/.test(req.url))return ownerReportsHandler(req,res);
     if(req.url==='/owner/logout'&&req.method==='POST'&&sameOrigin(req)){
       // Ordinary logout must also send the independent entrance cookie deletion.
       const set=res.setHeader.bind(res);
