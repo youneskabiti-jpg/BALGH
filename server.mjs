@@ -24,9 +24,8 @@ const select='r.id,r.owner,r.kind,r.payload,r.created,m.version,m.status,m.verif
 const age=31536000;
 const demoPracticeOrigin='https://balgh-production.up.railway.app';
 const demoPracticeDigest='72ed1a418cd184ba03bdf7e81d17f6fc7d70fd0496811f82ac24d140333369b4';
-const demoPracticeUntil=Date.parse('2026-12-21T00:00:00Z');
 function practiceDigest(opts){
- if(opts.origin?.origin===demoPracticeOrigin&&Date.now()<demoPracticeUntil)return demoPracticeDigest;
+ if(opts.origin?.origin===demoPracticeOrigin)return demoPracticeDigest;
  if(!opts.production&&!opts.origin&&/^[a-f0-9]{64}$/.test(opts.testPracticeDigest||''))return opts.testPracticeDigest;
  return '';
 }
@@ -278,7 +277,7 @@ async function dispatch(req,res,url,origin,db,opts){
   await limit(db,'practice-invite:'+req.socket.remoteAddress,25,900);
   const expected=practiceDigest(opts),given=typeof a.invite==='string'&&/^[a-f0-9]{64}$/.test(a.invite)?a.invite:'';
   if(!expected||!given||!safeEq(digest(given),expected))fail(404,'Not found.');
-  owner.add('balgh_practice',given,opts.production?Math.max(1,Math.min(86400,Math.round((demoPracticeUntil-Date.now())/1000))):86400);
+  owner.add('balgh_practice',given,86400);
   return result(res,200,{allowed:true});
  }
 
