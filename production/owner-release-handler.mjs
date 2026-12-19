@@ -3,7 +3,7 @@ import { makeActivationHandler } from './browser-activate-http.mjs';
 import { productionHandler } from './locked-server.mjs';
 
 // A closed-intake owner-only composition. Never enables enrollment by default.
-export function makeOwnerReleaseHandler({origin,auth,checkReady,mail,activate,activationEnabled=false, ownerRoutesEnabled=false, gateKey, gateDigest, enrollmentPassDigest, now=Date.now, ownerReportsHandler, textReportHandler, textReportMode='off'}) {
+export function makeOwnerReleaseHandler({origin,auth,checkReady,mail,activate,activationEnabled=false, ownerRoutesEnabled=false, gateKey, gateDigest, enrollmentPassDigest, now=Date.now, ownerReportsHandler, textReportHandler, textReportAsset=()=>false, textReportMode='off'}) {
   const privateReports=typeof ownerReportsHandler==='function';
   if(ownerReportsHandler!==undefined && (!privateReports || ownerRoutesEnabled!==true || activationEnabled===true || typeof mail!=='function'))
     throw Error('Owner reports require the existing gated email sign-in and disabled enrollment');
@@ -53,7 +53,7 @@ export function makeOwnerReleaseHandler({origin,auth,checkReady,mail,activate,ac
     ? ordinary(req,res) : mail(req,res) : ordinary;
   if(mail&&activationEnabled)throw Error('Choose one enrollment method');
   const gate=async(req,res)=>{
-    if(textReportMode!=='off'&&['/report','/report/en','/report/track','/report/track/en'].includes(req.url)){
+    if(textReportMode!=='off'&&(['/report','/report/en','/report/track','/report/track/en'].includes(req.url)||textReportAsset(req.url))){
       if(req.headers.host!==host)return respond(res,421,'Misdirected request');
       if(textReportMode==='owner-verify'){
         if(!gateCookie(req))return respond(res,404,'Not found');

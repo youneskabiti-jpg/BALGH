@@ -1,4 +1,7 @@
 // Local/review candidate only. Never implicitly enabled or mounted.
+import {readFile} from 'node:fs/promises';
+const assets=new Map(await Promise.all([['/style.css','text/css; charset=utf-8'],['/icon.svg','image/svg+xml']].map(async ([url,type])=>[url,{type,body:await readFile(new URL('../../public'+url,import.meta.url))}])));
+export const isTextReportAsset=url=>assets.has(url);
 const sizes={submit:12000,track:1024};
 const paths=new Map([
  ['/report',['ar','submit']],['/report/en',['en','submit']],
@@ -18,12 +21,15 @@ const refPattern=/^BALGH-[A-F0-9]{20}$/;
 const codePattern=/^[A-Za-z0-9_-]{43}$/;
 function render(lang,body){
  const c=copy[lang],other=lang==='ar'?'en':'ar';
- return '<!doctype html><html lang="'+lang+'" dir="'+(lang==='ar'?'rtl':'ltr')+'"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+c.title+'</title></head><body><nav><a href="'+route(other,'submit')+'">'+(other==='en'?'English':'العربية')+'</a> <a href="'+route(lang,'submit')+'">'+c.report+'</a> <a href="'+route(lang,'track')+'">'+c.track+'</a></nav><main>'+body+'</main></body></html>';
+ const skip=lang==='ar'?'تخطّ إلى المحتوى':'Skip to content';
+ const nav=lang==='ar'?'القائمة الرئيسية':'Main navigation';
+ return '<!doctype html><html lang="'+lang+'" dir="'+(lang==='ar'?'rtl':'ltr')+'"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#124a3e"><title>BALGH | بلّغ</title><link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css"></head><body><a class="skip" href="#app">'+skip+'</a><div class="shell"><header><a class="brand" href="'+route(lang,'submit')+'"><img src="/icon.svg" width="46" height="46" alt=""><span><b>BALGH <span>بلّغ</span></b></span></a><a class="btn outline" href="'+route(other,'submit')+'">'+(other==='en'?'English':'العربية')+'</a></header><nav aria-label="'+nav+'"><a class="btn outline" href="'+route(lang,'submit')+'">'+c.report+'</a><a class="btn outline" href="'+route(lang,'track')+'">'+c.track+'</a></nav></div><main id="app" tabindex="-1">'+body+'</main></body></html>';
 }
 function form(lang,kind,notice){
  const c=copy[lang], url=route(lang,kind);
- if(kind==='track')return '<h1>'+c.track+'</h1><form method="post" action="'+url+'" autocomplete="off"><label>'+c.reference+' <input name="reference" maxlength="26" required></label><br><label>'+c.code+' <input type="password" name="code" maxlength="43" required></label><br><button>'+c.view+'</button></form>';
- return '<h1>'+c.report+'</h1><p>'+c.noEvidence+'</p><form method="post" action="'+url+'" autocomplete="off"><label>'+c.name+' <input name="title" maxlength="120" required></label><br><label>'+c.description+' <textarea name="description" maxlength="1500"></textarea></label><br><label>'+c.area+' <input name="area" maxlength="100" required></label><br><label>'+c.category+' <select name="category">'+Object.entries(categories).map(([k,v])=>'<option value="'+k+'">'+v[lang==='ar'?0:1]+'</option>').join('')+'</select></label><p>'+escape(notice[lang])+'</p><input name="noticeVersion" type="hidden" value="'+escape(notice.version)+'"><label><input type="checkbox" name="consent" value="yes" required> '+c.consent+'</label><br><button>'+c.send+'</button></form>';
+ const formStart='<form class="panel" method="post" action="'+url+'" autocomplete="off">';
+ if(kind==='track')return '<div class="section-heading"><h1>'+c.track+'</h1></div>'+formStart+'<label class="field"><span>'+c.reference+'</span><input name="reference" dir="ltr" maxlength="26" required></label><label class="field"><span>'+c.code+'</span><input type="password" name="code" dir="ltr" maxlength="43" required></label><button>'+c.view+'</button></form>';
+ return '<div class="section-heading"><h1>'+c.report+'</h1><p>'+c.noEvidence+'</p></div>'+formStart+'<label class="field"><span>'+c.name+'</span><input name="title" maxlength="120" required></label><label class="field"><span>'+c.description+'</span><textarea name="description" maxlength="1500"></textarea></label><label class="field"><span>'+c.area+'</span><input name="area" maxlength="100" required></label><label class="field"><span>'+c.category+'</span><select name="category">'+Object.entries(categories).map(([k,v])=>'<option value="'+k+'">'+v[lang==='ar'?0:1]+'</option>').join('')+'</select></label><p class="notice">'+escape(notice[lang])+'</p><input name="noticeVersion" type="hidden" value="'+escape(notice.version)+'"><label class="check"><input type="checkbox" name="consent" value="yes" required><span>'+c.consent+'</span></label><button>'+c.send+'</button></form>';
 }
 async function bodyFields(req,kind){
  if(req.headers['content-encoding']&&req.headers['content-encoding']!=='identity')return {error:415};
@@ -51,10 +57,15 @@ export function makeIsolatedVisitorForms({origin,notice,writeReport,track,admit,
  const limits={submit:[],track:[]};
  const publishedNotice=Object.freeze({ar:notice.ar,en:notice.en,version:notice.version});
  return async function(req,res){
+  const asset=assets.get(req.url);
+  if(asset&&enabled===true&&req.method==='GET'&&req.headers.host===canonical.host){
+   res.writeHead(200,{'Content-Type':asset.type,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; sandbox",'Strict-Transport-Security':'max-age=31536000'});
+   return res.end(asset.body);
+  }
   const selected=paths.get(req.url);
   const [lang,kind]=selected??['ar','submit'],c=copy[lang];
   const send=(status,body)=>{
-   res.writeHead(status,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store','Referrer-Policy':'same-origin','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow','Content-Security-Policy':"default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"});res.end(render(lang,body));
+   res.writeHead(status,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store','Referrer-Policy':'same-origin','Strict-Transport-Security':'max-age=31536000','Permissions-Policy':'geolocation=(), camera=(), microphone=()','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow','Content-Security-Policy':"default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; base-uri 'none'"});res.end(render(lang,body));
   };
   if(enabled!==true||!selected||req.headers.host!==canonical.host||!['GET','POST'].includes(req.method))return send(404,c.unavailable);
   if(req.method==='POST'&&(req.headers.origin!==origin||req.headers['sec-fetch-site']==='cross-site'))return send(403,c.unavailable);

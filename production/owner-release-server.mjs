@@ -5,6 +5,7 @@ import { inspectDatabase, readConfig } from './preflight.mjs';
 import { makeOwnerAuth } from './owner-auth.mjs';
 import { makeBrowserActivation } from './browser-owner-activation.mjs';
 import {ownerReportsSettings,assertOwnerReportsReady,buildPrivateOwnerReports} from './review-only/owner-reports-runtime.mjs';
+import {isTextReportAsset} from './review-only/isolated-visitor-forms.mjs';
 import {textReportReleaseSettings,buildTextReportHandler,verifyTextAdmission} from './review-only/public-text-runtime.mjs';
 import { makeOwnerReleaseHandler } from './owner-release-handler.mjs';
 
@@ -97,7 +98,7 @@ export async function startOwnerRelease(env = process.env) {
       activate = makeBrowserActivation({ pool: enrollmentPool, key: cfg.key, allow: true });
     }
     const handler = makeOwnerReleaseHandler({ origin: cfg.origin, auth, checkReady, activate, mail:email?(req,res)=>mailRoute(req,res,email,cfg.origin):undefined,
-      ownerReportsHandler, textReportHandler, textReportMode:textCfg?.mode??'off', activationEnabled: cfg.activationEnabled, ownerRoutesEnabled: cfg.ownerRoutesEnabled, gateKey: cfg.gateKey, gateDigest: cfg.gateDigest, enrollmentPassDigest: cfg.enrollmentPassDigest });
+      ownerReportsHandler, textReportHandler, textReportAsset:isTextReportAsset, textReportMode:textCfg?.mode??'off', activationEnabled: cfg.activationEnabled, ownerRoutesEnabled: cfg.ownerRoutesEnabled, gateKey: cfg.gateKey, gateDigest: cfg.gateDigest, enrollmentPassDigest: cfg.enrollmentPassDigest });
     server = createServer({ requestTimeout: 12000, headersTimeout: 6000, maxHeaderSize: 8192, keepAliveTimeout: 3000 }, handler);
     server.maxConnections = 32;
     await new Promise((resolve, reject) => {
