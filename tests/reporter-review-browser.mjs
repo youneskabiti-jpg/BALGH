@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -8,7 +9,8 @@ const require=createRequire(import.meta.url);
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const scratch=await mkdtemp(join(tmpdir(),'balgh-review-result-'));
 const user='test-reviewer',password='test-only-404-tangerine';
-const srv=await start({PORT:'0',DATA_DIR:scratch,BALGH_REVIEWER_USERNAME:user,BALGH_REVIEWER_PASSWORD:password,...(process.env.TEST_DATABASE_URL?{DATABASE_URL:process.env.TEST_DATABASE_URL}:{})});
+const invite='a5'.repeat(32),digest=createHash('sha256').update(invite).digest('hex');
+const srv=await start({PORT:'0',DATA_DIR:scratch,BALGH_REVIEWER_USERNAME:user,BALGH_REVIEWER_PASSWORD:password,BALGH_TEST_PRACTICE_DIGEST:digest,...(process.env.TEST_DATABASE_URL?{DATABASE_URL:process.env.TEST_DATABASE_URL}:{})});
 const base='http://127.0.0.1:'+srv.server.address().port;
 let b;
 try{
@@ -76,5 +78,21 @@ try{
  assert.doesNotMatch(directory,/Fixture point|23\.02|53\.91/);
  assert.equal((await owner.request.patch(base+'/api/records/'+pointId+'/privacy',{headers:{Origin:base},data:{removeLocation:true}})).status(),200);
  assert.equal((await staff.request.get(base+'/api/reviewer/cases/'+pointId)).status(),404);
+ const untouched=await outsider.newPage();await untouched.goto(base+'/?practice=1');
+ await untouched.getByRole('heading',{name:'مراجعة خاصة'}).waitFor();
+ assert.equal(await untouched.locator('[data-practice-review]').count(),0);
+ assert.equal((await outsider.request.post(base+'/api/private-practice',{headers:{Origin:base},data:{invite:'00'.repeat(32)}})).status(),404);
+ await page.goto(base+'/?practice=1#invite='+invite);
+ const practiceForm=page.locator('[data-practice-review="'+id+'"]');await practiceForm.waitFor();
+ assert.equal(new URL(page.url()).hash,'');
+ const requests=[];page.on('request',r=>requests.push(r.method()+' '+r.url()));
+ await practiceForm.locator('[name=practiceStatus]').selectOption('resolved');
+ await practiceForm.getByRole('button',{name:/Save practice result|احفظ النتيجة التدريبية/}).click();
+ assert.equal(requests.some(r=>/^(POST|PATCH|DELETE) /.test(r)),false);
+ await page.locator('#nav [data-go=results]').click();
+ await page.locator('[data-practice-result="'+id+'"]').getByText(/Local practice result|نتيجة تدريبية محلية/).waitFor();
+ assert.equal((await (await owner.request.get(base+'/api/records')).json()).find(r=>r.id===id).reviewDecision.status,'open');
+ assert.deepEqual(await (await outsider.request.get(base+'/api/records')).json(),[]);
+ const inviteCookie=await owner.cookies();assert.ok(inviteCookie.some(c=>c.name==='balgh_practice'&&c.httpOnly));
  console.log('PASS: separate reporter/reviewer/visitor sessions; both owner screens; five decision changes; Arabic/English; private locations and moderation notes; consent withdrawal');
 }finally{await b?.close();await srv.close();await rm(scratch,{recursive:true,force:true});}

@@ -21,7 +21,7 @@ data.other={name:['أخرى / اكتب يدويًا','Other / type manually'],th
 data.unspecified={name:['غير محدد','Unspecified'],threat:['لا يلزم تحديد نوع البلاغ','You do not need to select a category'],solution:['احفظ البلاغ إذا لم تتوفر تفاصيل أخرى، وحافظ على خصوصية الأشخاص والمواقع.','Save the report if no other details are available, and respect others’ privacy.'],agency:'tamm',priority:['غير محددة','Not specified']};
 const areas=[['Liwa','ليوا'],['Madinat Zayed','مدينة زايد'],['Mirfa','المرفأ'],['Ghayathi','غياثي'],['Ruwais','الرويس'],['Sila','السلع'],['Delma','دلما'],['Other','أخرى']];
 const areaName=v=>lang==='ar'?areas.find(([id])=>id===({'Zayed City':'Madinat Zayed','Al Mirfa':'Mirfa','Al Sila':'Sila'}[v]||v))?.[1]||v:v;
-const pageNames={home:['الرئيسية','Home'],report:['بلاغ جديد','Report'],track:['بلاغاتي','My reports'],results:['نتيجة بلاغاتي','My report results'],near:['الجهات والحلول','Find help'],ideas:['المبادرات','Initiatives'],farm:['حاسبة المياه','Water calculator'],field:['قياس ميداني','Field check'],impact:['الأثر','Impact'],review:['المراجعة','Review'],waste:['أقرب نقطة نفايات','Nearest waste point'],point:['مشاركة موقع النفايات','Share a litter location'],rescue:['سيارة عالقة في الصحراء','Vehicle stuck in the desert']};
+const pageNames={home:['الرئيسية','Home'],report:['بلاغ جديد','Report'],track:['بلاغاتي','My reports'],results:['نتيجة بلاغاتي','My report results'],practice:['جرّب المراجعة','Practice review'],near:['الجهات والحلول','Find help'],ideas:['المبادرات','Initiatives'],farm:['حاسبة المياه','Water calculator'],field:['قياس ميداني','Field check'],impact:['الأثر','Impact'],review:['المراجعة','Review'],waste:['أقرب نقطة نفايات','Nearest waste point'],point:['مشاركة موقع النفايات','Share a litter location'],rescue:['سيارة عالقة في الصحراء','Vehicle stuck in the desert']};
 const audiences={all:{n:['الجميع','Everyone'],cats:['water','coast','farm','wildlife','camp','roads','supply']},resident:{n:['أنا مقيم','I live here'],cats:['water','camp','roads','supply']},visitor:{n:['أنا زائر','I am visiting'],cats:['camp','roads','coast','wildlife']},farmer:{n:['أنا مزارع','I work on a farm'],cats:['farm','water','supply']}};
 const btn=(title,attrs='',kind='')=>'<button type="button" class="'+kind+'" '+attrs+'>'+esc(title)+'</button>';
 const checked=v=>v?' checked':'';
@@ -57,13 +57,13 @@ async function load(p){
   if(p==='review'){
    const s=await api('/api/session');set(v=>session=v,s);
    if(s.reviewer){const r=await api('/api/reviewer/cases');set(v=>cases=v,r.cases||[]);}else set(v=>cases=v,[]);
-  }else if(['track','results'].includes(p)){const r=await api('/api/records');set(v=>records=Array.isArray(v)?v:(v.records||[]),r);}
+  }else if(['track','results','practice'].includes(p)){const r=await api('/api/records');set(v=>records=Array.isArray(v)?v:(v.records||[]),r);}
   else if(p==='ideas'){const r=await api('/api/community');set(v=>community=v,r.ideas||[]);}
   else if(p==='impact'){const [r,s]=await Promise.all([api('/api/metrics'),api('/api/session')]);set(v=>metrics=v,r||{});set(v=>session=v,s||{});}
   else if(['near','waste'].includes(p)&&!directory.length){
     const r=await api('/directory.json?v=waste-gps2');set(v=>{directory=Array.isArray(v)?v:v.entries||[];directoryChecked=v.verifiedOn||'';dirStatus='';},r);
   }
-  if(version===loadCount&&page===p&&(['review','ideas','impact','near','waste'].includes(p)||(['track','results'].includes(p)&&!document.querySelector('form:focus-within'))))render();
+  if(version===loadCount&&page===p&&(['review','ideas','impact','near','waste'].includes(p)||(['track','results','practice'].includes(p)&&!document.querySelector('form:focus-within'))))render();
  }catch(e){if(version!==loadCount)return;if(['near','waste'].includes(p)){dirStatus=T('تعذّر تحميل الدليل المعتمد. استخدم TAMM كبديل.','Verified directory unavailable. Use TAMM as a fallback.');render();}else toast(errText(e,'تعذّر تحميل البيانات.','Could not load data.'),true);}
 }
 const screenHistory=[],changedForms=new WeakSet();
@@ -331,13 +331,36 @@ function sharePanel(key,summary){
   btn(T('انسخ الملخص','Copy summary'),'data-copy-summary="'+esc(key)+'"','outline')+'</details>';
 }
 const pointStatusText=s=>s==='resolved'?T('موقع صحيح','Location confirmed'):s==='rejected'?T('موقع غير صحيح','Location rejected'):T('جارٍ التحقق من الموقع','Checking location');
+const practiceStorageKey='balgh-own-report-practice-v1';
+let allowedPractice=false;
+let practiceDecisions={};
+try{const d=JSON.parse(sessionStorage.getItem(practiceStorageKey)||'{}');if(d&&typeof d==='object'&&!Array.isArray(d))practiceDecisions=d;}catch{}
+const practiceStates=['open','in_review','resolved','rejected'];
+function trainingResult(r){
+ if(!allowedPractice)return '';
+ const v=practiceDecisions[r.id];
+ return v&&practiceStates.includes(v.status)?'<p class="small" data-practice-result="'+esc(r.id)+'"><strong>'+T('نتيجة تدريبية محلية: ','Local practice result: ')+'</strong>'+esc(r.payload?.pointOnly?pointStatusText(v.status):statusToText(v.status))+'</p>':'';
+}
+function practice(){
+ if(!allowedPractice)return section('BALGH',T('مراجعة خاصة','Private practice'),T('هذه التجربة خاصة وتحتاج إلى رابط دعوة.','This practice is private and requires an invitation link.'));
+ const own=records.filter(r=>r.kind==='report'&&ownReportId(r.id));
+ const title=section('BALGH',T('جرّب المراجعة على بلاغاتك','Practise reviewing your reports'),T('تظهر بلاغات هذا المتصفح فقط. قرارات التدريب منفصلة ولا تغيّر بيانات البلاغ أو قرار المراجع المخوّل.','Only this browser’s reports are shown. Practice decisions are separate and do not change the report or the authorized reviewer’s decision.'));
+ return title+'<div class="row">'+href('/judge.html',T('جرّب الحالة التدريبية الجاهزة','Try the sample case'))+btn(T('نتيجة بلاغاتي','My report results'),'data-go="results"','outline')+'</div>'+
+ (own.length?own.map(r=>{
+  const point=r.payload?.pointOnly;
+  const optionsForReport=point?['in_review','resolved','rejected']:practiceStates;
+  return '<article class="card"><h3>'+esc(r.payload?.title||'')+'</h3><p class="small">'+esc(r.id.slice(0,8))+'</p>'+
+   '<form class="subform" data-practice-review="'+esc(r.id)+'">'+select(T('القرار التدريبي','Practice decision'),'practiceStatus',options(optionsForReport.map(x=>[x,point?pointStatusText(x):statusToText(x)]),practiceDecisions[r.id]?.status||optionsForReport[0]))+
+   '<button type="submit">'+T('احفظ النتيجة التدريبية','Save practice result')+'</button></form>'+trainingResult(r)+'</article>';
+ }).join(''):plain('لا توجد بلاغات في هذا المتصفح بعد.','This browser has no reports yet.'));
+}
 function ownerReviewResult(r){
  const p=r.payload||{}, d=r.reviewDecision, has=!!d&&['open','in_review','resolved','rejected'].includes(d.status);
  const message=has?T('آخر قرار للمراجع: ','Latest reviewer decision: ')+(p.pointOnly?pointStatusText(d.status):statusToText(d.status)):
   p.reviewConsent?(p.pointOnly?pointStatusText('open'):T('لم يصدر قرار من المراجع بعد.','No reviewer decision yet.')):
   p.pointOnly?T('الموقع محفوظ خاصًا ولم يُرسل للتحقق.','This location was saved privately, not sent for verification.'):T('لم تشارك هذا البلاغ مع المراجع.','This report was not shared with a reviewer.');
  return '<div class="panel note review-result" data-review-result="'+esc(r.id)+'"><strong>'+T(p.pointOnly?'نتيجة التحقق من الموقع':'نتيجة مراجعة البلاغ',p.pointOnly?'Location verification result':'Report review result')+'</strong><p>'+esc(message)+'</p>'+
-  (has&&d.at?'<small><time datetime="'+esc(d.at)+'">'+esc(String(d.at).slice(0,10))+'</time></small>':'')+'</div>';
+  (has&&d.at?'<small><time datetime="'+esc(d.at)+'">'+esc(String(d.at).slice(0,10))+'</time></small>':'')+trainingResult(r)+'</div>';
 }
 function results(){
  const rows=records.filter(r=>r.kind==='report');
@@ -712,7 +735,7 @@ function impact(){
 }
 function review(){
  const heading=section('07 · BALGH',T('لوحة المراجعة','Reviewer workspace'),T('يتطلب الدخول حساب مراجع. تظهر نقطة النفايات الدقيقة فقط إذا وافق صاحبها على مشاركتها للتحقق.','A reviewer account is required. A precise litter point is shown only when its owner consents to share it for verification.'));
- if(!session.reviewer)return heading+'<p><a class="btn outline" href="/judge.html">'+T('جرّب المراجعة بحالة تدريبية دون دخول','Try a fictional case without signing in')+'</a></p><form id="loginForm" class="panel login-form">'+input(T('اسم المستخدم','Username'),'username','required maxlength="100" autocomplete="username"')+input(T('كلمة المرور','Password'),'password','type="password" required maxlength="200" autocomplete="current-password"')+'<button type="submit">'+T('دخول المراجع','Reviewer sign in')+'</button></form>';
+ if(!session.reviewer)return heading+'<p><a class="btn outline" href="/?practice=1">'+T('جرّب المراجعة بحالة تدريبية دون دخول','Try a fictional case without signing in')+'</a></p><form id="loginForm" class="panel login-form">'+input(T('اسم المستخدم','Username'),'username','required maxlength="100" autocomplete="username"')+input(T('كلمة المرور','Password'),'password','type="password" required maxlength="200" autocomplete="current-password"')+'<button type="submit">'+T('دخول المراجع','Reviewer sign in')+'</button></form>';
  return heading+'<div class="panel row between"><strong>'+esc(T('جلسة مراجعة فعّالة','Active reviewer session'))+'</strong>'+btn(T('سجل الخروج','Sign out'),'data-logout="1"','outline')+'</div>'+
  (cases.length?cases.map(r=>{
    const detail=reviewDetails.get(r.id);
@@ -725,8 +748,8 @@ function render(){
  $('#lang').textContent=T('English','العربية');$('#brandSub').textContent=T('معًا نحمي طبيعة الظفرة','Protect Al Dhafra’s nature');
  $('#skip').textContent=T('تخطّ إلى المحتوى','Skip to content');
  $('#nav').setAttribute('aria-label',T('القائمة الرئيسية','Main navigation'));
- $('#nav').innerHTML=Object.entries(pageNames).filter(([k])=>!['waste','point','rescue'].includes(k)).map(([k,label])=>btn(tr(label),'data-go="'+k+'"'+(page===k?' aria-current="page"':''),page===k?'active':'')).join('');
- const views={home,report,track,results,near,waste:wasteFinder,point:pointView,rescue:rescueView,ideas,farm,field:fieldCheck,impact,review};$('#app').innerHTML='<div class="app-toolbar">'+(screenHistory.length?btn(T('رجوع →','← Back'),'data-app-back="1"','outline'):'')+btn(T('تحديث','Refresh'),'data-app-refresh="1"','outline')+'</div>'+views[page]();
+ $('#nav').innerHTML=Object.entries(pageNames).filter(([k])=>!['waste','point','rescue','practice'].includes(k)).map(([k,label])=>btn(tr(label),'data-go="'+k+'"'+(page===k?' aria-current="page"':''),page===k?'active':'')).join('');
+ const views={home,report,track,results,practice,near,waste:wasteFinder,point:pointView,rescue:rescueView,ideas,farm,field:fieldCheck,impact,review};$('#app').innerHTML='<div class="app-toolbar">'+(screenHistory.length?btn(T('رجوع →','← Back'),'data-app-back="1"','outline'):'')+btn(T('تحديث','Refresh'),'data-app-refresh="1"','outline')+'</div>'+views[page]();
  $('#footer').innerHTML='<span>'+T('BALGH · مشروع مستقل · لا ارتباط حكومي رسمي','BALGH · Independent project · No official government integration')+'</span><div class="footer-install"><button type="button" id="install" class="outline small">'+T('تثبيت التطبيق','Install app')+'</button><bdi class="footer-credit" dir="ltr">Powered by KBT</bdi><a class="footer-photo-credit" href="/photo-credits.html">'+T('حقوق الصور','Photo credits')+'</a></div>';
  updateInstall();if(roadScopes.has(page))void initRoadLayer();
 }
@@ -1145,6 +1168,18 @@ document.addEventListener('click',async e=>{
 });
 document.addEventListener('submit',async e=>{
  const form=e.target,kind={reportForm:'report',ideaForm:'idea',waterForm:'water'}[form.id];
+ if(form.dataset.practiceReview){
+  e.preventDefault();
+  const id=form.dataset.practiceReview;
+  const own=records.find(r=>r.id===id&&r.kind==='report'&&ownReportId(r.id));
+  const next=new FormData(form).get('practiceStatus');
+  if(page!=='practice'||!allowedPractice||!own||!practiceStates.includes(next)||(own.payload?.pointOnly&&next==='open'))return;
+  practiceDecisions={...Object.fromEntries(Object.entries(practiceDecisions).filter(([key])=>key!==id).slice(-79)),[id]:{status:next}};
+  try{sessionStorage.setItem(practiceStorageKey,JSON.stringify(practiceDecisions));}catch{}
+  render();toast(T('حُفظت النتيجة التدريبية في هذا المتصفح فقط.','Practice result saved in this browser only.'));
+  return;
+ }
+
  if(form.id==='sharePointForm'){
   e.preventDefault();
   const b=form.querySelector('button[type=submit]');if(!pointLoc||!pointConsent||!b||b.disabled)return;
@@ -1248,7 +1283,23 @@ window.addEventListener('appinstalled',()=>{installPrompt=null;updateInstall();}
 if('serviceWorker' in navigator&&window.isSecureContext)navigator.serviceWorker.register('/sw.js').catch(()=>{});
 $('#lang').addEventListener('click',()=>{syncReport();geoAttempt++;reportLoc=null;lang=T('en','ar');try{localStorage.setItem('balgh-lang',lang);}catch{}render();});
 const reviewDetails=new Map();
+const wantsPractice=new URLSearchParams(window.location?.search||'').get('practice')==='1';
+if(wantsPractice)page='practice';
 restoreRefreshView();render();if(page!=='home')void load(page);
+if(wantsPractice)void (async()=>{
+ const invite=new URLSearchParams(window.location.hash.slice(1)).get('invite');
+ if(invite)history.replaceState(null,'',window.location.pathname+window.location.search);
+ try{
+  const grant=invite?await api('/api/private-practice','POST',{invite}):await api('/api/private-practice');
+  allowedPractice=grant.allowed===true;
+  if(allowedPractice)try{sessionStorage.setItem('balgh-practice-used','1');}catch{}
+  if(page==='practice')render();
+ }catch{if(page==='practice')render();}
+})();
+else if((()=>{try{return sessionStorage.getItem('balgh-practice-used')==='1';}catch{return false;}})())void api('/api/private-practice').then(grant=>{
+ allowedPractice=grant.allowed===true;
+ if(allowedPractice&&['track','results','review'].includes(page)&&!document.querySelector('form:focus-within'))render();
+}).catch(()=>{});
 refreshRecords().then(()=>{
- if(['track','results','farm','impact'].includes(page)&&!document.querySelector('form:focus-within'))render();
+ if(['track','results','practice','farm','impact'].includes(page)&&!document.querySelector('form:focus-within'))render();
 }).catch(()=>toast(T('تعذّر الاتصال بالخادم. جرّب مرة أخرى لاحقًا.','Could not reach the server. Try again later.'),true));

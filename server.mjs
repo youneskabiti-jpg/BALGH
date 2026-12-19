@@ -22,6 +22,18 @@ const owns='r.id=? AND (r.owner=? OR r.owner=?)';
 const WITH_META='records r LEFT JOIN case_meta m ON m.id=r.id';
 const select='r.id,r.owner,r.kind,r.payload,r.created,m.version,m.status,m.verified,m.review_consent,m.publish_consent';
 const age=31536000;
+const demoPracticeOrigin='https://balgh-production.up.railway.app';
+const demoPracticeDigest='72ed1a418cd184ba03bdf7e81d17f6fc7d70fd0496811f82ac24d140333369b4';
+const demoPracticeUntil=Date.parse('2026-12-21T00:00:00Z');
+function practiceDigest(opts){
+ if(opts.origin?.origin===demoPracticeOrigin&&Date.now()<demoPracticeUntil)return demoPracticeDigest;
+ if(!opts.production&&!opts.origin&&/^[a-f0-9]{64}$/.test(opts.testPracticeDigest||''))return opts.testPracticeDigest;
+ return '';
+}
+function hasPractice(opts,req){
+ const key=requestCookie(req,'balgh_practice'),expected=practiceDigest(opts);
+ return Boolean(expected&&key&&safeEq(digest(key),expected));
+}
 const MAX_BODY=3_650_000;
 class HttpError extends Error{constructor(status,message){super(message);this.status=status;}}
 const fail=(s,m)=>{throw new HttpError(s,m);};
@@ -50,7 +62,7 @@ function options(env){
   return [{user,password,role,actor:digest('balgh-staff-v1:'+role+'\0'+user+'\0'+password)}];
  });
  if(new Set(roles.map(r=>r.user)).size!==roles.length)throw Error('Reviewer and admin usernames must differ.');
- return {production,origin,port:p,roles,host:production?'0.0.0.0':'127.0.0.1'};
+ return {production,origin,port:p,roles,testPracticeDigest:env.BALGH_TEST_PRACTICE_DIGEST,host:production?'0.0.0.0':'127.0.0.1'};
 }
 function csrf(req,origin){
  if(!req.headers['content-type']?.toLowerCase().startsWith('application/json'))fail(415,'Use application/json.');
@@ -238,6 +250,7 @@ async function dispatch(req,res,url,origin,db,opts){
    WHERE (r.owner=? OR r.owner=?) ORDER BY r.created DESC LIMIT 80`,owner.actor,owner.raw);
   return result(res,200,rows.map(r=>({...record(r),...(caseStates.has(r.decision_status)?{reviewDecision:{status:r.decision_status,at:r.decision_at}}:{})})));
  }
+ if(method==='GET'&&route==='/api/private-practice')return result(res,200,{allowed:hasPractice(opts,req)});
  if(method==='GET'&&route==='/api/session'){
   const principal=await staff(db,req,opts,false);
   return result(res,200,{reviewer:principal?{role:principal.role}:null,points:await pointsFor(db,owner)});
@@ -260,6 +273,15 @@ async function dispatch(req,res,url,origin,db,opts){
  if(!['POST','PATCH','DELETE'].includes(method))fail(404,'Not found.');
  csrf(req,origin);
  const a=await body(req);
+ if(method==='POST'&&route==='/api/private-practice'){
+  if(req.headers.origin!==origin)fail(403,'Same-origin request required.');
+  await limit(db,'practice-invite:'+req.socket.remoteAddress,25,900);
+  const expected=practiceDigest(opts),given=typeof a.invite==='string'&&/^[a-f0-9]{64}$/.test(a.invite)?a.invite:'';
+  if(!expected||!given||!safeEq(digest(given),expected))fail(404,'Not found.');
+  owner.add('balgh_practice',given,opts.production?Math.max(1,Math.min(86400,Math.round((demoPracticeUntil-Date.now())/1000))):86400);
+  return result(res,200,{allowed:true});
+ }
+
  if(method==='POST'&&route==='/api/reviewer/login'){
   if(!opts.roles.length)fail(503,'No reviewer account configured for this installation.');
   await limit(db,'login:'+req.socket.remoteAddress,35,900);
