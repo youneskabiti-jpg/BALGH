@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#124a3e">
+  <meta name="robots" content="noindex,nofollow">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+  <title>BALGH | بلّغ</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/judge.js" defer></script>
+</head>
+<body>
+  <a id="skip" class="skip" href="#app">تخطّ إلى المحتوى</a>
+  <div class="shell"><header>
+    <a class="brand" href="/judge.html"><img src="/icon.svg" alt="" width="46" height="46"><span><b>BALGH <span>بلّغ</span></b><small id="judge-brand">تجربة متاحة للجميع</small></span></a>
+    <button type="button" id="judge-lang" class="outline" lang="en">English</button>
+  </header></div>
+  <main id="app" tabindex="-1">
+    <div class="section-heading"><h1 id="judge-heading">لوحة المراجعة التجريبية</h1><p id="judge-note">حالة تدريبية معزولة؛ لا توجد بيانات حقيقية أو مشاركة مع لوحة المراجعة الأصلية.</p></div>
+    <p class="notice" id="judge-boundary">التغييرات تبقى في جلسة هذا المتصفح فقط. لا تُرسل إلى أي جهة.</p>
+    <section class="card report-card" aria-labelledby="judge-case">
+      <div class="row">
+        <span class="tag" id="judge-status" aria-live="polite"></span>
+        <span class="tag neutral" id="judge-fixture">حالة تدريبية</span>
+      </div>
+      <h2 id="judge-case">مخلّفات في مخيم تدريبي</h2>
+      <p id="judge-description" hidden>مثال للتجربة: جُمعت مخلفات ورقية افتراضية. لا توجد صور أو إحداثيات.</p>
+      <button type="button" class="outline" id="judge-open" aria-expanded="false" aria-controls="judge-detail">افتح القضية</button>
+      <div id="judge-detail" hidden>
+        <form class="subform" id="judge-form">
+          <label class="field"><span id="judge-status-label">حالة المراجعة</span>
+            <select id="judge-selection">
+              <option value="open" id="judge-open-label">مفتوح</option>
+              <option value="in_review" id="judge-review-label">قيد المراجعة</option>
+              <option value="resolved" id="judge-resolved-label">مُعالج</option>
+            </select>
+          </label>
+          <button type="submit" id="judge-save">احفظ المراجعة التجريبية</button>
+        </form>
+      </div>
+    </section>
+    <section class="card" id="judge-audit" hidden aria-labelledby="judge-audit-heading">
+      <h2 id="judge-audit-heading">سجل المراجعة التجريبي</h2>
+      <ol id="judge-audit-list"></ol>
+    </section>
+    <div class="row"><a href="/" id="judge-main-demo" class="btn outline">النسخة التجريبية الأصلية</a><button type="button" id="judge-reset" class="outline">إعادة ضبط هذه الحالة</button></div>
+    <noscript>يتطلب عرض التحكيم JavaScript. The judge trial requires JavaScript.</noscript>
+  </main>
+  <footer>BALGH · Powered by KBT</footer>
+  <div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

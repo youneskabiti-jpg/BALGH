@@ -695,7 +695,7 @@ function impact(){
 }
 function review(){
  const heading=section('07 · BALGH',T('لوحة المراجعة','Reviewer workspace'),T('يتطلب الدخول حساب مراجع وأذونات على الخادم. لا تظهر إحداثيات دقيقة في هذه الصفحة.','This workspace requires a reviewer account and server-side permission. Precise coordinates are not shown here.'));
- if(!session.reviewer)return heading+'<form id="loginForm" class="panel login-form">'+input(T('اسم المستخدم','Username'),'username','required maxlength="100" autocomplete="username"')+input(T('كلمة المرور','Password'),'password','type="password" required maxlength="200" autocomplete="current-password"')+'<button type="submit">'+T('دخول المراجع','Reviewer sign in')+'</button></form>';
+ if(!session.reviewer)return heading+'<p><a class="btn outline" href="/judge.html">'+T('جرّب المراجعة بحالة تدريبية دون دخول','Try a fictional case without signing in')+'</a></p><form id="loginForm" class="panel login-form">'+input(T('اسم المستخدم','Username'),'username','required maxlength="100" autocomplete="username"')+input(T('كلمة المرور','Password'),'password','type="password" required maxlength="200" autocomplete="current-password"')+'<button type="submit">'+T('دخول المراجع','Reviewer sign in')+'</button></form>';
  return heading+'<div class="panel row between"><strong>'+esc(T('جلسة مراجعة فعّالة','Active reviewer session'))+'</strong>'+btn(T('سجل الخروج','Sign out'),'data-logout="1"','outline')+'</div>'+
  (cases.length?cases.map(r=>{
    const detail=reviewDetails.get(r.id);
