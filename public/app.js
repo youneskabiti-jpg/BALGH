@@ -332,7 +332,7 @@ function sharePanel(key,summary){
 }
 const pointStatusText=s=>s==='resolved'?T('موقع صحيح','Location confirmed'):s==='rejected'?T('موقع غير صحيح','Location rejected'):T('جارٍ التحقق من الموقع','Checking location');
 const practiceStorageKey='balgh-own-report-practice-v1';
-let allowedPractice=false;
+let allowedPractice=false, practiceAccess='idle';
 let practiceDecisions={};
 try{const d=JSON.parse(sessionStorage.getItem(practiceStorageKey)||'{}');if(d&&typeof d==='object'&&!Array.isArray(d))practiceDecisions=d;}catch{}
 const practiceStates=['open','in_review','resolved','rejected'];
@@ -342,7 +342,15 @@ function trainingResult(r){
  return v&&practiceStates.includes(v.status)?'<p class="small" data-practice-result="'+esc(r.id)+'"><strong>'+T('نتيجة تدريبية محلية: ','Local practice result: ')+'</strong>'+esc(r.payload?.pointOnly?pointStatusText(v.status):statusToText(v.status))+'</p>':'';
 }
 function practice(){
- if(!allowedPractice)return section('BALGH',T('مراجعة خاصة','Private practice'),T('هذه التجربة خاصة وتحتاج إلى رابط دعوة.','This practice is private and requires an invitation link.'));
+ if(!allowedPractice){
+  const hint=practiceAccess==='checking'?T('جارٍ التحقق من الدعوة…','Checking your invitation…'):
+   practiceAccess==='retry'?T('تعذّر التحقق من الدعوة الآن. اضغط «تحديث» للمحاولة مجددًا.','Could not verify your invitation. Refresh to try again.'):
+   practiceAccess==='invalid'?T('هذه الدعوة غير صالحة أو انتهت. افتح رابط الدعوة الأصلي.','This invitation is invalid or expired. Open your original invitation link.'):
+   T('افتح رابط الدعوة الكامل في نفس المتصفح الذي قدّمت منه البلاغ.','Open the complete invitation link in the same browser where you submitted your report.');
+  return section('BALGH',T('مراجعة خاصة','Private practice'),hint)+(practiceAccess==='checking'?'':box(T('فعّل الدعوة داخل هذا التطبيق','Activate the invitation in this app'),
+   '<form id="practiceInviteForm" autocomplete="off">'+field(T('الصق رابط دعوتك الخاص هنا','Paste your private invitation link here'),'<input type="password" name="invitation" required maxlength="400" autocapitalize="none" spellcheck="false" autocomplete="off">')+
+   '<button type="submit" class="btn primary">'+T('فعّل الدعوة','Activate invitation')+'</button></form>'));
+ }
  const own=records.filter(r=>r.kind==='report'&&ownReportId(r.id));
  const title=section('BALGH',T('جرّب المراجعة على بلاغاتك','Practise reviewing your reports'),T('تظهر بلاغات هذا المتصفح فقط. قرارات التدريب منفصلة ولا تغيّر بيانات البلاغ أو قرار المراجع المخوّل.','Only this browser’s reports are shown. Practice decisions are separate and do not change the report or the authorized reviewer’s decision.'));
  return title+'<div class="row">'+href('/judge.html',T('جرّب الحالة التدريبية الجاهزة','Try the sample case'))+btn(T('نتيجة بلاغاتي','My report results'),'data-go="results"','outline')+'</div>'+
@@ -1211,6 +1219,25 @@ document.addEventListener('click',async e=>{
 });
 document.addEventListener('submit',async e=>{
  const form=e.target,kind={reportForm:'report',ideaForm:'idea',waterForm:'water'}[form.id];
+ if(form.id==='practiceInviteForm'){
+  e.preventDefault();
+  if(page!=='practice'||allowedPractice)return;
+  const entered=String(new FormData(form).get('invitation')||'').trim();
+  let invite;
+  try{const u=new URL(entered);if(u.origin===location.origin&&u.pathname==='/')invite=new URLSearchParams(u.hash.slice(1)).get('invite');}catch{}
+  if(!/^[a-f0-9]{64}$/.test(invite||'')){toast(T('الصق رابط الدعوة الكامل، وليس رابط العرض.','Paste the complete invitation link, not the demo link.'),true);return;}
+  const button=form.querySelector('button');button.disabled=true;
+  try{
+   const grant=await api('/api/private-practice','POST',{invite});
+   if(grant?.allowed!==true)throw Error('Invitation not activated');
+   allowedPractice=true;practiceAccess='idle';
+   try{sessionStorage.setItem('balgh-practice-used','1');}catch{}
+   try{await refreshRecords();}catch{toast(T('فُعّلت الدعوة. اضغط «تحديث» لتحميل بلاغاتك.','Invitation activated. Refresh to load your reports.'),true);}
+   if(page==='practice')render();
+  }catch(err){toast(err.status===404?T('رابط الدعوة غير صالح أو انتهت صلاحيته.','The invitation is invalid or expired.'):T('تعذّر التحقق من الدعوة. حاول مرة أخرى.','Could not verify the invitation. Try again.'),true);}
+  finally{button.disabled=false;}
+  return;
+ }
  if(form.id==='volunteerDemoForm'){e.preventDefault();return;}
  if(form.dataset.volunteerReview){
   e.preventDefault();
@@ -1339,17 +1366,23 @@ if('serviceWorker' in navigator&&window.isSecureContext)navigator.serviceWorker.
 $('#lang').addEventListener('click',()=>{syncReport();geoAttempt++;reportLoc=null;lang=T('en','ar');try{localStorage.setItem('balgh-lang',lang);}catch{}render();});
 const reviewDetails=new Map();
 const wantsPractice=new URLSearchParams(window.location?.search||'').get('practice')==='1';
-if(wantsPractice)page='practice';
-restoreRefreshView();render();if(page!=='home')void load(page);
+restoreRefreshView();
+if(wantsPractice){page='practice';practiceAccess='checking';}
+render();if(page!=='home')void load(page);
 if(wantsPractice)void (async()=>{
  const invite=new URLSearchParams(window.location.hash.slice(1)).get('invite');
- if(invite)history.replaceState(null,'',window.location.pathname+window.location.search);
  try{
   const grant=invite?await api('/api/private-practice','POST',{invite}):await api('/api/private-practice');
-  allowedPractice=grant.allowed===true;
+  allowedPractice=grant?.allowed===true;
+  practiceAccess='idle';
+  if(allowedPractice&&invite)history.replaceState(null,'',window.location.pathname+window.location.search);
   if(allowedPractice)try{sessionStorage.setItem('balgh-practice-used','1');}catch{}
   if(page==='practice')render();
- }catch{if(page==='practice')render();}
+ }catch(e){
+  practiceAccess=e?.status===404&&invite?'invalid':'retry';
+  if(practiceAccess==='invalid')history.replaceState(null,'',window.location.pathname+window.location.search);
+  if(page==='practice')render();
+ }
 })();
 else if((()=>{try{return sessionStorage.getItem('balgh-practice-used')==='1';}catch{return false;}})())void api('/api/private-practice').then(grant=>{
  allowedPractice=grant.allowed===true;
