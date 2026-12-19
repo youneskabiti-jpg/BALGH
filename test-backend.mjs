@@ -77,6 +77,7 @@ test('permissions keep records private, owner resolution stays self reported, re
  assert.equal(ownersRows.find(x=>x.id===privateCase).payload.location,undefined);
  assert.deepEqual(ownersRows.find(x=>x.id===visibleCase).payload.location,base.location);
  assert.deepEqual(await publicVisitor('/api/records'),[]);
+ assert.equal(ownersRows.find(x=>x.id===visibleCase).reviewDecision,undefined);
  await reviewer('/api/reviewer/cases/'+privateCase,'GET',undefined,404);
  const staffRows=(await reviewer('/api/reviewer/cases')).cases;
  assert.equal(staffRows.length,1);
@@ -94,6 +95,12 @@ test('permissions keep records private, owner resolution stays self reported, re
  const proof=await reviewer('/api/reviewer/cases/'+visibleCase);
  assert.equal(proof.case.payload.evidence,'verified');
  assert.deepEqual(proof.audit.map(x=>x.action),['submitted','self_reported_resolution','reviewer_review']);
+ const reporterView=(await owner('/api/records')).find(x=>x.id===visibleCase);
+ assert.equal(reporterView.reviewDecision.status,'resolved');
+ assert.ok(reporterView.reviewDecision.at);
+ assert.deepEqual(Object.keys(reporterView.reviewDecision).sort(),['at','status']);
+ assert.doesNotMatch(JSON.stringify(reporterView),/Synthetic evidence checked/);
+ assert.deepEqual(await publicVisitor('/api/records'),[]);
  assert.equal((await owner('/api/session')).points,10);
  const raw=await publicVisitor('/api/metrics');
  assert.equal(raw.totals.confirmedImpacts,1);assert.equal(raw.evidence.selfReported,1);

@@ -82,7 +82,9 @@ function privatePayload(row){
 function record(row,staff=false,summary=false){
  const p=privatePayload(row);
  if(staff){
+  const proposedPoint=!summary&&p.pointOnly&&p.reviewConsent&&p.locationConsent?p.location:null;
   delete p.location;delete p.locationConsent;delete p.manualArea;delete p.manualType;
+  if(proposedPoint)p.proposedPoint=proposedPoint;
   p.area=coarseArea(p.area)||'Other';
   if(summary){
    p.hasBefore=Boolean(p.before);p.hasAfter=Boolean(p.after);
@@ -227,8 +229,14 @@ async function dispatch(req,res,url,origin,db,opts){
  }
  const owner=attrs(req,opts.production||Boolean(opts.origin),res);
  if(method==='GET'&&route==='/api/records'){
-  const rows=await db.all(`SELECT ${select} FROM ${WITH_META} WHERE r.owner=? OR r.owner=? ORDER BY r.created DESC LIMIT 80`,owner.actor,owner.raw);
-  return result(res,200,rows.map(r=>record(r)));
+  const rows=await db.all(`SELECT ${select}, decision.status AS decision_status, decision.created AS decision_at
+   FROM ${WITH_META}
+   LEFT JOIN case_audit decision ON r.kind='report' AND decision.id=(
+    SELECT a.id FROM case_audit a WHERE a.record_id=r.id AND a.action IN ('reviewer_review','admin_review')
+    ORDER BY a.created DESC,a.id DESC LIMIT 1
+   )
+   WHERE (r.owner=? OR r.owner=?) ORDER BY r.created DESC LIMIT 80`,owner.actor,owner.raw);
+  return result(res,200,rows.map(r=>({...record(r),...(caseStates.has(r.decision_status)?{reviewDecision:{status:r.decision_status,at:r.decision_at}}:{})})));
  }
  if(method==='GET'&&route==='/api/session'){
   const principal=await staff(db,req,opts,false);
@@ -276,7 +284,7 @@ async function dispatch(req,res,url,origin,db,opts){
   // A common proxy may serve many users; the loose shared ceiling limits automated disk flooding.
   await limit(db,'create-network:'+req.socket.remoteAddress,400,3600);
   const p=recordPayload(a),id=randomUUID(),created=timestamp();
-  const review=a.kind==='report'&&!p.pointOnly&&a.reviewConsent===true;
+  const review=a.kind==='report'&&a.reviewConsent===true&&(!p.pointOnly||a.pointReviewConsent===true);
   const publish=a.kind==='idea'&&a.publishConsent===true;
   await db.tx(async client=>{
    await client.run('INSERT INTO records(id,owner,kind,payload,created) VALUES(?,?,?,?,?)',id,owner.actor,a.kind,JSON.stringify(p),created);
@@ -328,7 +336,7 @@ async function dispatch(req,res,url,origin,db,opts){
    delete p.version;delete p.publishConsent;delete p.reviewConsent;
    const verified=Boolean(row.verified)&&a.removePhotos!==true&&a.reviewConsent!==false;
    p.evidence=verified?'verified':'self_reported';
-   await change(client,row,await ensureMeta(client,row),p,p.status,verified,a.reviewConsent!==false&&row.review_consent,a.publishConsent!==false&&row.publish_consent);
+   await change(client,row,await ensureMeta(client,row),p,p.status,verified,a.reviewConsent!==false&&!(p.pointOnly&&a.removeLocation===true)&&row.review_consent,a.publishConsent!==false&&row.publish_consent);
    if(a.publishConsent===false)await client.run('DELETE FROM community_activity WHERE record_id=?',row.id);
    await audit(client,row.id,owner.actor,'permission_withdrawn','',p.status,verified);
   });
@@ -342,6 +350,7 @@ async function dispatch(req,res,url,origin,db,opts){
    if(!row)fail(404,'Case not found.');
    if(a.version!==undefined&&(!Number.isInteger(a.version)||a.version!==Number(row.version)))fail(409,'This case changed; refresh it.');
    const p=privatePayload(row), ver=a.verified===true;
+   if(p.pointOnly&&(ver||!['open','in_review','resolved','rejected'].includes(a.status)))fail(400,'Invalid point verification.');
    if(ver&&(a.status!=='resolved'||!p.before||!p.after||!p.resolvedAt))fail(400,'Verification requires submitted before/after evidence and resolved status.');
    await change(client,row,Number(row.version),null,a.status,ver,true,false);
    await audit(client,row.id,principal.actor,principal.role==='admin'?'admin_review':'reviewer_review',str(a.note,1000),a.status,ver);
